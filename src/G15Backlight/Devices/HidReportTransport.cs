@@ -44,10 +44,10 @@ internal sealed class HidReportSession : IHidSession
 
     public HidReportSession(
         IHidReportTransport transport,
-        bool expectsEchoResponse)
+        HidResponsePolicy responsePolicy)
         : this(
             transport,
-            expectsEchoResponse,
+            responsePolicy,
             static () => Thread.Sleep(TimeSpan.FromMilliseconds(60)))
     {
     }
@@ -55,22 +55,22 @@ internal sealed class HidReportSession : IHidSession
     internal HidReportSession(
         IHidReportTransport transport,
         Action waitBetweenSendAndReceive)
-        : this(transport, false, waitBetweenSendAndReceive)
+        : this(transport, HidResponsePolicy.FeatureNonEcho, waitBetweenSendAndReceive)
     {
     }
 
     internal HidReportSession(
         IHidReportTransport transport,
-        bool expectsEchoResponse,
+        HidResponsePolicy responsePolicy,
         Action waitBetweenSendAndReceive)
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
         _waitBetweenSendAndReceive = waitBetweenSendAndReceive ??
             throw new ArgumentNullException(nameof(waitBetweenSendAndReceive));
-        ExpectsEchoResponse = expectsEchoResponse;
+        ResponsePolicy = responsePolicy;
     }
 
-    public bool ExpectsEchoResponse { get; }
+    public HidResponsePolicy ResponsePolicy { get; }
 
     public byte[] Exchange(byte[] protocolPayload)
     {

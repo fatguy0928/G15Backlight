@@ -95,9 +95,16 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
                 }
 
                 var isEchoResponse = response.SequenceEqual(report);
-                if (response.Length != AlienFxPacketEncoder.ReportLength ||
-                    response[0] != 0x03 ||
-                    isEchoResponse != session.ExpectsEchoResponse)
+                var isValidResponse = response.Length == AlienFxPacketEncoder.ReportLength &&
+                    response[0] == 0x03 &&
+                    (session.ResponsePolicy switch
+                    {
+                        HidResponsePolicy.FeatureNonEcho => !isEchoResponse,
+                        HidResponsePolicy.OutputInputEchoOrMatchingCommand =>
+                            response[1] == report[1],
+                        _ => false
+                    });
+                if (!isValidResponse)
                 {
                     throw new BacklightDeviceException(
                         DeviceErrorKind.InvalidResponse,

@@ -130,6 +130,24 @@ public sealed class G15HidBacklightDeviceTests
     }
 
     [TestMethod]
+    public async Task ApplyAsync_FeatureSession_AcceptsNonEchoResponseWithDifferentCommand()
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        gateway.Session.ResponseFactory = _ =>
+        {
+            var response = new byte[33];
+            response[0] = 0x03;
+            response[1] = 0x7F;
+            return response;
+        };
+        var device = new G15HidBacklightDevice(gateway);
+
+        await device.ApplyAsync(BacklightSettings.CreateDefault());
+
+        Assert.HasCount(2, gateway.Session.Requests);
+    }
+
+    [TestMethod]
     public async Task ApplyAsync_RejectsShortAndEchoedControllerResponses()
     {
         var shortGateway = FakeHidGateway.WithOneEndpoint(34);
@@ -149,13 +167,40 @@ public sealed class G15HidBacklightDeviceTests
     }
 
     [TestMethod]
-    public async Task ApplyAsync_OutputInputSession_AcceptsExactEchoResponses()
+    public async Task ApplyAsync_OutputInputSession_AcceptsMatchingCommandAcknowledgement()
     {
         var gateway = FakeHidGateway.WithEndpoint(
             featureReportLength: 0,
             inputReportLength: 34,
             outputReportLength: 34);
-        gateway.Session.ExpectsEchoResponse = true;
+        gateway.Session.ResponsePolicy = HidResponsePolicy.OutputInputEchoOrMatchingCommand;
+        gateway.Session.ResponseFactory = request =>
+        {
+            var response = new byte[33];
+            response[0] = 0x03;
+            response[1] = request[1];
+            if (request[1] == 0x26)
+            {
+                response[2] = request[2];
+            }
+
+            return response;
+        };
+        var device = new G15HidBacklightDevice(gateway);
+
+        await device.ApplyAsync(BacklightSettings.CreateDefault());
+
+        Assert.HasCount(2, gateway.Session.Requests);
+    }
+
+    [TestMethod]
+    public async Task ApplyAsync_OutputInputSession_AcceptsExactEchoResponse()
+    {
+        var gateway = FakeHidGateway.WithEndpoint(
+            featureReportLength: 0,
+            inputReportLength: 34,
+            outputReportLength: 34);
+        gateway.Session.ResponsePolicy = HidResponsePolicy.OutputInputEchoOrMatchingCommand;
         gateway.Session.ResponseFactory = request => [.. request];
         var device = new G15HidBacklightDevice(gateway);
 
@@ -165,19 +210,26 @@ public sealed class G15HidBacklightDeviceTests
     }
 
     [TestMethod]
-    public async Task ApplyAsync_OutputInputSession_RejectsNonEchoResponse()
+    public async Task ApplyAsync_OutputInputSession_RejectsAcknowledgementForDifferentCommand()
     {
-        var gateway = FakeHidGateway.WithEndpoint(
-            featureReportLength: 0,
-            inputReportLength: 34,
-            outputReportLength: 34);
-        gateway.Session.ExpectsEchoResponse = true;
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        gateway.Session.ResponsePolicy = HidResponsePolicy.OutputInputEchoOrMatchingCommand;
+        var exchangeCount = 0;
+        gateway.Session.ResponseFactory = request =>
+        {
+            exchangeCount++;
+            var response = new byte[33];
+            response[0] = 0x03;
+            response[1] = exchangeCount == 1 ? request[1] : (byte)0x27;
+            return response;
+        };
         var device = new G15HidBacklightDevice(gateway);
 
         var error = await Assert.ThrowsExactlyAsync<BacklightDeviceException>(
             () => device.ApplyAsync(BacklightSettings.CreateDefault()));
 
         Assert.AreEqual(DeviceErrorKind.InvalidResponse, error.Kind);
+        Assert.HasCount(2, gateway.Session.Requests);
     }
 
     [TestMethod]
@@ -253,16 +305,18 @@ public sealed class G15HidBacklightDeviceTests
 
         public List<byte[]> Requests { get; } = [];
 
-        public Func<byte[], byte[]> ResponseFactory { get; set; } = _ =>
+        public Func<byte[], byte[]> ResponseFactory { get; set; } = request =>
         {
             var response = new byte[33];
             response[0] = 0x03;
+            response[1] = request[1];
             return response;
         };
 
         public int? ThrowOnExchangeCall { get; set; }
 
-        public bool ExpectsEchoResponse { get; set; }
+        public HidResponsePolicy ResponsePolicy { get; set; } =
+            HidResponsePolicy.FeatureNonEcho;
 
         public byte[] Exchange(byte[] protocolPayload)
         {

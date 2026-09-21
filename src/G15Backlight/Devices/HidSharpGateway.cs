@@ -59,7 +59,9 @@ public sealed class HidSharpGateway : IHidGateway
 
             return new HidReportSession(
                 transport,
-                transportKind == HidReportTransportKind.OutputInputControl);
+                transportKind == HidReportTransportKind.OutputInputControl
+                    ? HidResponsePolicy.OutputInputEchoOrMatchingCommand
+                    : HidResponsePolicy.FeatureNonEcho);
         }
         catch (BacklightDeviceException)
         {

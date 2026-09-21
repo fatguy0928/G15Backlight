@@ -85,14 +85,14 @@ internal sealed class WindowsOutputInputControlTransport : IHidReportTransport
         IntPtr templateFile);
 
     [DllImport("hid.dll", EntryPoint = "HidD_SetOutputReport", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
+    [return: MarshalAs(UnmanagedType.U1)]
     private static extern bool HidDSetOutputReport(
         SafeFileHandle handle,
         byte[] reportBuffer,
         int reportBufferLength);
 
     [DllImport("hid.dll", EntryPoint = "HidD_GetInputReport", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
+    [return: MarshalAs(UnmanagedType.U1)]
     private static extern bool HidDGetInputReport(
         SafeFileHandle handle,
         byte[] reportBuffer,

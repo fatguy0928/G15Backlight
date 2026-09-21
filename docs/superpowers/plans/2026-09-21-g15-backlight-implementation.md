@@ -1,6 +1,6 @@
 # G15 Backlight Implementation Plan
 
-> Hardware-validation correction (2026-09-21): the target controller reports `Feature=0 / Input=34 / Output=34`. Feature-only transport instructions below are superseded for that exact layout by Windows Output/Input control reports (`HidD_SetOutputReport` / `HidD_GetInputReport`). A true `Feature=34` endpoint retains the Feature path. Both use a 34-byte buffer with report ID zero.
+> Hardware-validation correction (2026-09-21): the target controller reports `Feature=0 / Input=34 / Output=34`. Feature-only transport instructions below are superseded for that exact layout by Windows Output/Input control reports (`HidD_SetOutputReport` / `HidD_GetInputReport`). A true `Feature=34` endpoint retains the Feature path. Both use a fresh 34-byte buffer with report ID zero. On the validated Output/Input endpoint, accept either an exact echo or a non-echo response with matching `0x03` protocol header and command byte; the Feature path still rejects an exact echo.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

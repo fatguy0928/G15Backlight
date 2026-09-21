@@ -1,8 +1,14 @@
 namespace G15Backlight.Devices;
 
+public enum HidResponsePolicy
+{
+    FeatureNonEcho,
+    OutputInputEchoOrMatchingCommand
+}
+
 public interface IHidSession : IDisposable
 {
-    bool ExpectsEchoResponse { get; }
+    HidResponsePolicy ResponsePolicy { get; }
 
     byte[] Exchange(byte[] protocolPayload);
 }
