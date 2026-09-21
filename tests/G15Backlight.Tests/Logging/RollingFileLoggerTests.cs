@@ -46,4 +46,20 @@ public sealed class RollingFileLoggerTests
         Assert.DoesNotContain("secret-device", contents);
         Assert.DoesNotContain(" at ", contents);
     }
+
+    [TestMethod]
+    public void Rotation_RemovesApplicationHistoryBeyondThreeAndBoundsEventName()
+    {
+        using var directory = TemporaryDirectory.Create();
+        File.WriteAllBytes(Path.Combine(directory.Path, "app.log"), new byte[1024 * 1024]);
+        File.WriteAllText(Path.Combine(directory.Path, "app.4.log"), "stale");
+        File.WriteAllText(Path.Combine(directory.Path, "app.9.log"), "stale");
+        var logger = new RollingFileLogger(directory.Path);
+
+        logger.Info(new string('x', 10_000));
+
+        Assert.IsFalse(File.Exists(Path.Combine(directory.Path, "app.4.log")));
+        Assert.IsFalse(File.Exists(Path.Combine(directory.Path, "app.9.log")));
+        Assert.IsLessThan(1024, new FileInfo(Path.Combine(directory.Path, "app.log")).Length);
+    }
 }

@@ -46,6 +46,17 @@ public sealed class G15HidBacklightDeviceTests
     }
 
     [TestMethod]
+    public async Task ApplyAsync_UsesTheSingleValidatedEnumerationSnapshot()
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        var device = new G15HidBacklightDevice(gateway);
+
+        await device.ApplyAsync(BacklightSettings.CreateDefault());
+
+        Assert.AreEqual(1, gateway.EnumerateCount);
+    }
+
+    [TestMethod]
     public void Probe_RejectsMultipleMatchingDevices()
     {
         var device = new G15HidBacklightDevice(FakeHidGateway.WithEndpointCount(2));
@@ -110,6 +121,8 @@ public sealed class G15HidBacklightDeviceTests
 
         public int? LastProductId { get; private set; }
 
+        public int EnumerateCount { get; private set; }
+
         public static FakeHidGateway WithOneEndpoint(int featureReportLength) =>
             new(
             [
@@ -123,6 +136,7 @@ public sealed class G15HidBacklightDeviceTests
 
         public IReadOnlyList<HidEndpoint> Enumerate(int vendorId, int productId)
         {
+            EnumerateCount++;
             LastVendorId = vendorId;
             LastProductId = productId;
             return _endpoints;

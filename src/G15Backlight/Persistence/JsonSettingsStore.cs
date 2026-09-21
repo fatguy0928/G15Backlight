@@ -36,12 +36,12 @@ public sealed class JsonSettingsStore : ISettingsStore
                 FileShare.Read,
                 bufferSize: 4096,
                 useAsync: true);
-            var settings = await JsonSerializer.DeserializeAsync<BacklightSettings>(
+            var document = await JsonSerializer.DeserializeAsync<SettingsDocument>(
                 stream,
                 SerializerOptions,
                 cancellationToken);
 
-            if (settings is null || !settings.IsValid())
+            if (!TryMapDocument(document, out var settings))
             {
                 return Defaults("设置文件内容无效，已使用安全默认值；原文件未改动。");
             }
@@ -78,7 +78,7 @@ public sealed class JsonSettingsStore : ISettingsStore
 
         try
         {
-            var json = JsonSerializer.Serialize(settings, SerializerOptions);
+            var json = JsonSerializer.Serialize(SettingsDocument.FromSettings(settings), SerializerOptions);
             await File.WriteAllTextAsync(
                 temporaryPath,
                 json,
@@ -97,4 +97,109 @@ public sealed class JsonSettingsStore : ISettingsStore
 
     private static SettingsLoadResult Defaults(string? warning) =>
         new(BacklightSettings.CreateDefault(), false, warning);
+
+    private static bool TryMapDocument(
+        SettingsDocument? document,
+        out BacklightSettings settings)
+    {
+        settings = BacklightSettings.CreateDefault();
+        if (document is null ||
+            document.Version is null ||
+            document.IsEnabled is null ||
+            document.Mode is null ||
+            document.UniformColor is null ||
+            document.ZoneColors is not { Length: 4 } ||
+            document.BrightnessPercent is null ||
+            !TryMapColor(document.UniformColor, out var uniformColor))
+        {
+            return false;
+        }
+
+        var zoneColors = new RgbColor[4];
+        for (var index = 0; index < zoneColors.Length; index++)
+        {
+            if (!TryMapColor(document.ZoneColors[index], out zoneColors[index]))
+            {
+                return false;
+            }
+        }
+
+        var candidate = new BacklightSettings
+        {
+            Version = document.Version.Value,
+            IsEnabled = document.IsEnabled.Value,
+            Mode = (LightingMode)document.Mode.Value,
+            UniformColor = uniformColor,
+            ZoneColors = zoneColors,
+            BrightnessPercent = document.BrightnessPercent.Value
+        };
+
+        if (!candidate.IsValid())
+        {
+            return false;
+        }
+
+        settings = candidate;
+        return true;
+    }
+
+    private static bool TryMapColor(
+        ColorDocument? document,
+        out RgbColor color)
+    {
+        color = default;
+        if (document?.Red is not int red ||
+            document.Green is not int green ||
+            document.Blue is not int blue ||
+            red is < byte.MinValue or > byte.MaxValue ||
+            green is < byte.MinValue or > byte.MaxValue ||
+            blue is < byte.MinValue or > byte.MaxValue)
+        {
+            return false;
+        }
+
+        color = new RgbColor((byte)red, (byte)green, (byte)blue);
+        return true;
+    }
+
+    private sealed class SettingsDocument
+    {
+        public int? Version { get; init; }
+
+        public bool? IsEnabled { get; init; }
+
+        public int? Mode { get; init; }
+
+        public ColorDocument? UniformColor { get; init; }
+
+        public ColorDocument[]? ZoneColors { get; init; }
+
+        public int? BrightnessPercent { get; init; }
+
+        public static SettingsDocument FromSettings(BacklightSettings settings) => new()
+        {
+            Version = settings.Version,
+            IsEnabled = settings.IsEnabled,
+            Mode = (int)settings.Mode,
+            UniformColor = ColorDocument.FromColor(settings.UniformColor),
+            ZoneColors = settings.ZoneColors.Select(ColorDocument.FromColor).ToArray(),
+            BrightnessPercent = settings.BrightnessPercent
+        };
+    }
+
+    private sealed class ColorDocument
+    {
+        public int? Red { get; init; }
+
+        public int? Green { get; init; }
+
+        public int? Blue { get; init; }
+
+        public static ColorDocument FromColor(RgbColor color) => new()
+        {
+            Red = color.Red,
+            Green = color.Green,
+            Blue = color.Blue
+        };
+    }
 }

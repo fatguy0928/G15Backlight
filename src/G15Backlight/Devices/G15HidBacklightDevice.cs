@@ -18,31 +18,7 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
 
     public DeviceProbeResult Probe()
     {
-        try
-        {
-            var endpoints = _gateway.Enumerate(VendorId, ProductId);
-            return endpoints.Count switch
-            {
-                0 => new(false, DeviceErrorKind.NotFound,
-                    "未检测到受支持的键盘灯控制器（187C:0550）。"),
-                > 1 => new(false, DeviceErrorKind.MultipleDevices,
-                    "检测到多个匹配的键盘灯控制器，为安全起见未进行操作。"),
-                _ when endpoints[0].MaxFeatureReportLength != HidFeatureReportCodec.FeatureReportLength =>
-                    new(false, DeviceErrorKind.IncompatibleReportLength,
-                        "控制器的 Feature Report 长度不兼容，未进行操作。"),
-                _ => new(true, null, "已检测到兼容的键盘灯控制器。")
-            };
-        }
-        catch (UnauthorizedAccessException exception)
-        {
-            return new(false, DeviceErrorKind.AccessDenied,
-                $"当前用户无权访问键盘灯控制器：{exception.GetType().Name}。");
-        }
-        catch (IOException exception)
-        {
-            return new(false, DeviceErrorKind.TransferFailed,
-                $"读取键盘灯控制器信息失败：{exception.GetType().Name}。");
-        }
+        return ResolveEndpoint().Result;
     }
 
     public Task ApplyAsync(
@@ -55,21 +31,20 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
             throw new ArgumentException("Backlight settings are invalid.", nameof(settings));
         }
 
-        var probe = Probe();
-        if (!probe.IsReady)
+        var resolution = ResolveEndpoint();
+        if (!resolution.Result.IsReady || resolution.Endpoint is null)
         {
             throw new BacklightDeviceException(
-                probe.Error ?? DeviceErrorKind.TransferFailed,
-                probe.UserMessage);
+                resolution.Result.Error ?? DeviceErrorKind.TransferFailed,
+                resolution.Result.UserMessage);
         }
 
-        var endpoint = _gateway.Enumerate(VendorId, ProductId).Single();
         var reports = BuildReports(settings);
 
         IHidSession session;
         try
         {
-            session = _gateway.Open(endpoint);
+            session = _gateway.Open(resolution.Endpoint);
         }
         catch (BacklightDeviceException)
         {
@@ -131,6 +106,39 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
         }
 
         return Task.CompletedTask;
+    }
+
+    private (DeviceProbeResult Result, HidEndpoint? Endpoint) ResolveEndpoint()
+    {
+        try
+        {
+            var endpoints = _gateway.Enumerate(VendorId, ProductId);
+            DeviceProbeResult result = endpoints.Count switch
+            {
+                0 => new(false, DeviceErrorKind.NotFound,
+                    "未检测到受支持的键盘灯控制器（187C:0550）。"),
+                > 1 => new(false, DeviceErrorKind.MultipleDevices,
+                    "检测到多个匹配的键盘灯控制器，为安全起见未进行操作。"),
+                _ when endpoints[0].VendorId != VendorId || endpoints[0].ProductId != ProductId =>
+                    new(false, DeviceErrorKind.NotFound,
+                        "未检测到受支持的键盘灯控制器（187C:0550）。"),
+                _ when endpoints[0].MaxFeatureReportLength != HidFeatureReportCodec.FeatureReportLength =>
+                    new(false, DeviceErrorKind.IncompatibleReportLength,
+                        "控制器的 Feature Report 长度不兼容，未进行操作。"),
+                _ => new(true, null, "已检测到兼容的键盘灯控制器。")
+            };
+            return (result, result.IsReady ? endpoints[0] : null);
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return (new DeviceProbeResult(false, DeviceErrorKind.AccessDenied,
+                $"当前用户无权访问键盘灯控制器：{exception.GetType().Name}。"), null);
+        }
+        catch (IOException exception)
+        {
+            return (new DeviceProbeResult(false, DeviceErrorKind.TransferFailed,
+                $"读取键盘灯控制器信息失败：{exception.GetType().Name}。"), null);
+        }
     }
 
     private static List<byte[]> BuildReports(BacklightSettings settings)

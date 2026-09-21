@@ -28,7 +28,22 @@ public sealed class HidSharpGateway : IHidGateway
                     endpoint.DevicePath,
                     StringComparison.OrdinalIgnoreCase));
 
-            if (device is null || !device.TryOpen(out var stream))
+            if (device is null)
+            {
+                throw new BacklightDeviceException(
+                    DeviceErrorKind.BusyOrAccessDenied,
+                    "无法打开键盘灯控制器。请关闭 AWCC、OpenRGB 或其他灯光程序后重试。");
+            }
+
+            if (device.GetMaxFeatureReportLength() != HidFeatureReportCodec.FeatureReportLength ||
+                endpoint.MaxFeatureReportLength != HidFeatureReportCodec.FeatureReportLength)
+            {
+                throw new BacklightDeviceException(
+                    DeviceErrorKind.IncompatibleReportLength,
+                    "控制器的 Feature Report 长度不兼容，未进行操作。");
+            }
+
+            if (!device.TryOpen(out var stream))
             {
                 throw new BacklightDeviceException(
                     DeviceErrorKind.BusyOrAccessDenied,

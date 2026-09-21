@@ -35,6 +35,43 @@ public sealed class JsonSettingsStoreTests
     }
 
     [TestMethod]
+    public async Task LoadAsync_EmptyObject_IsNotTreatedAsPersistedSettings()
+    {
+        using var directory = TemporaryDirectory.Create();
+        var settingsPath = Path.Combine(directory.Path, "settings.json");
+        await File.WriteAllTextAsync(settingsPath, "{}");
+        var store = new JsonSettingsStore(settingsPath);
+
+        var result = await store.LoadAsync();
+
+        Assert.IsFalse(result.HasPersistedSettings);
+        Assert.IsNotNull(result.Warning);
+        Assert.AreEqual(30, result.Settings.BrightnessPercent);
+    }
+
+    [TestMethod]
+    public async Task LoadAsync_MissingZoneColors_IsNotTreatedAsPersistedSettings()
+    {
+        using var directory = TemporaryDirectory.Create();
+        var settingsPath = Path.Combine(directory.Path, "settings.json");
+        await File.WriteAllTextAsync(settingsPath, """
+            {
+              "Version": 1,
+              "IsEnabled": true,
+              "Mode": 0,
+              "UniformColor": { "Red": 1, "Green": 2, "Blue": 3 },
+              "BrightnessPercent": 30
+            }
+            """);
+        var store = new JsonSettingsStore(settingsPath);
+
+        var result = await store.LoadAsync();
+
+        Assert.IsFalse(result.HasPersistedSettings);
+        Assert.IsNotNull(result.Warning);
+    }
+
+    [TestMethod]
     public async Task LoadAsync_InvalidValues_ReturnsDefaultsWithoutPersistedFlag()
     {
         using var directory = TemporaryDirectory.Create();

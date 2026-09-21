@@ -74,4 +74,25 @@ public sealed class AlienFxPacketEncoderTests
         Assert.AreEqual(0x03, response[0]);
         Assert.AreEqual(0x00, response[1]);
     }
+
+    [TestMethod]
+    public void FeatureReportCodec_WrapRejectsOutOfRangeDimming()
+    {
+        var malformed = AlienFxPacketEncoder.BuildBrightness(0, [0, 1, 2, 3]);
+        malformed[2] = 101;
+
+        Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(malformed));
+    }
+
+    [TestMethod]
+    public void FeatureReportCodec_WrapRejectsInvalidZonesAndNonzeroPadding()
+    {
+        var invalidZone = AlienFxPacketEncoder.BuildSetColor(new RgbColor(1, 2, 3), [0]);
+        invalidZone[7] = 4;
+        var nonzeroPadding = AlienFxPacketEncoder.BuildBrightness(50, [0]);
+        nonzeroPadding[^1] = 1;
+
+        Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(invalidZone));
+        Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(nonzeroPadding));
+    }
 }
