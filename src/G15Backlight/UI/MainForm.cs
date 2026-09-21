@@ -42,7 +42,7 @@ public sealed partial class MainForm : Form
             _deviceStatusLabel.Text = result.UserMessage;
             _deviceStatusLabel.ForeColor = result.DeviceReady ? Color.DarkGreen : Color.DarkRed;
             _operationStatusLabel.Text = result.DeviceReady
-                ? "可调整设置；只有点击“应用”才会写入键盘。"
+                ? "修改后的设置需点击“应用”；已保存设置会在启动或唤醒后自动恢复。"
                 : "请按提示处理后点击“应用”重试。";
             _operationStatusLabel.ForeColor = result.DeviceReady ? Color.DimGray : Color.DarkRed;
         }

@@ -23,33 +23,22 @@ public sealed class HidSharpGateway : IHidGateway
 
         try
         {
-            var device = DeviceList.Local
-                .GetHidDevices(endpoint.VendorId, endpoint.ProductId)
-                .SingleOrDefault(candidate => string.Equals(
-                    candidate.DevicePath,
-                    endpoint.DevicePath,
-                    StringComparison.OrdinalIgnoreCase));
-
-            if (device is null)
+            if (endpoint.VendorId != G15HidBacklightDevice.VendorId ||
+                endpoint.ProductId != G15HidBacklightDevice.ProductId)
             {
                 throw new BacklightDeviceException(
-                    DeviceErrorKind.BusyOrAccessDenied,
-                    "无法打开键盘灯控制器。请关闭 AWCC、OpenRGB 或其他灯光程序后重试。");
+                    DeviceErrorKind.NotFound,
+                    "拒绝打开非 G15 5511 键盘灯控制器。");
             }
 
-            var currentEndpoint = new HidEndpoint(
-                device.DevicePath,
-                device.VendorID,
-                device.ProductID,
-                device.GetMaxFeatureReportLength(),
-                device.GetMaxInputReportLength(),
-                device.GetMaxOutputReportLength());
-            if (!endpoint.HasCompatibleReportLayout || !currentEndpoint.HasCompatibleReportLayout)
-            {
-                throw new BacklightDeviceException(
-                    DeviceErrorKind.IncompatibleReportLength,
-                    "控制器的 Feature Report 长度不兼容，未进行操作。");
-            }
+            var devices = DeviceList.Local
+                .GetHidDevices(
+                    G15HidBacklightDevice.VendorId,
+                    G15HidBacklightDevice.ProductId)
+                .ToArray();
+            var currentEndpoints = devices.Select(ToEndpoint).ToArray();
+            _ = HidOpenPolicy.SelectForOpen(endpoint, currentEndpoints);
+            var device = devices[0];
 
             if (!device.TryOpen(out var stream))
             {
@@ -79,6 +68,14 @@ public sealed class HidSharpGateway : IHidGateway
                 exception);
         }
     }
+
+    private static HidEndpoint ToEndpoint(HidDevice device) => new(
+        device.DevicePath,
+        device.VendorID,
+        device.ProductID,
+        device.GetMaxFeatureReportLength(),
+        device.GetMaxInputReportLength(),
+        device.GetMaxOutputReportLength());
 
     private sealed class HidSharpSession : IHidSession
     {

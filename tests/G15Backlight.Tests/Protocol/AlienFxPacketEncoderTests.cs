@@ -95,4 +95,27 @@ public sealed class AlienFxPacketEncoderTests
         Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(invalidZone));
         Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(nonzeroPadding));
     }
+
+    [TestMethod]
+    public void FeatureReportCodec_WrapRejectsCommandOutsideWhitelist()
+    {
+        var payload = new byte[AlienFxPacketEncoder.ReportLength];
+        payload[0] = 0x03;
+        payload[1] = 0x99;
+
+        Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(payload));
+    }
+
+    [TestMethod]
+    public void FeatureReportCodec_UnwrapRejectsWrongLengthAndReportId()
+    {
+        Assert.ThrowsExactly<ArgumentException>(
+            () => HidFeatureReportCodec.Unwrap(new byte[33]));
+
+        var wrongReportId = new byte[34];
+        wrongReportId[0] = 0x01;
+        wrongReportId[1] = 0x03;
+        Assert.ThrowsExactly<ArgumentException>(
+            () => HidFeatureReportCodec.Unwrap(wrongReportId));
+    }
 }

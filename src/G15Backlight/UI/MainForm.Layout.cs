@@ -227,7 +227,7 @@ public sealed partial class MainForm
             AutoEllipsis = true,
             Dock = DockStyle.Fill,
             ForeColor = Color.DimGray,
-            Text = "颜色和亮度只会在点击“应用”时写入键盘。",
+            Text = "修改后的设置需点击“应用”；已保存设置会在启动或唤醒后自动恢复。",
             TextAlign = ContentAlignment.TopLeft
         };
         root.Controls.Add(_operationStatusLabel, 0, 8);

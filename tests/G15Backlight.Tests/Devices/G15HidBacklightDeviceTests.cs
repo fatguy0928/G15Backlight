@@ -27,9 +27,20 @@ public sealed class G15HidBacklightDeviceTests
         await device.ApplyAsync(settings);
 
         Assert.HasCount(5, gateway.Session.Requests);
-        CollectionAssert.AreEqual(
+        var expectedColors = new[]
+        {
             new byte[] { 0x03, 0x27, 1, 2, 3, 0, 1, 0 },
-            gateway.Session.Requests[0][..8]);
+            new byte[] { 0x03, 0x27, 4, 5, 6, 0, 1, 1 },
+            new byte[] { 0x03, 0x27, 7, 8, 9, 0, 1, 2 },
+            new byte[] { 0x03, 0x27, 10, 11, 12, 0, 1, 3 }
+        };
+        for (var index = 0; index < expectedColors.Length; index++)
+        {
+            CollectionAssert.AreEqual(
+                expectedColors[index],
+                gateway.Session.Requests[index][..8]);
+        }
+
         Assert.AreEqual(0x26, gateway.Session.Requests[4][1]);
     }
 
@@ -116,6 +127,25 @@ public sealed class G15HidBacklightDeviceTests
             () => device.ApplyAsync(BacklightSettings.CreateDefault()));
 
         Assert.AreEqual(DeviceErrorKind.InvalidResponse, error.Kind);
+    }
+
+    [TestMethod]
+    public async Task ApplyAsync_RejectsShortAndEchoedControllerResponses()
+    {
+        var shortGateway = FakeHidGateway.WithOneEndpoint(34);
+        shortGateway.Session.ResponseFactory = _ => new byte[32];
+        var shortError = await Assert.ThrowsExactlyAsync<BacklightDeviceException>(
+            () => new G15HidBacklightDevice(shortGateway)
+                .ApplyAsync(BacklightSettings.CreateDefault()));
+
+        var echoGateway = FakeHidGateway.WithOneEndpoint(34);
+        echoGateway.Session.ResponseFactory = request => [.. request];
+        var echoError = await Assert.ThrowsExactlyAsync<BacklightDeviceException>(
+            () => new G15HidBacklightDevice(echoGateway)
+                .ApplyAsync(BacklightSettings.CreateDefault()));
+
+        Assert.AreEqual(DeviceErrorKind.InvalidResponse, shortError.Kind);
+        Assert.AreEqual(DeviceErrorKind.InvalidResponse, echoError.Kind);
     }
 
     [TestMethod]

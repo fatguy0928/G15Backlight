@@ -93,6 +93,40 @@ public sealed class BacklightCoordinatorTests
         Assert.AreEqual(1, fixture.Device.MaximumConcurrentApplyCount);
     }
 
+    [TestMethod]
+    public async Task RestoreAfterResumeAsync_WithoutSavedSettings_DoesNotApply()
+    {
+        using var fixture = CoordinatorFixture.FirstLaunch();
+
+        var pending = fixture.Coordinator.RestoreAfterResumeAsync();
+        fixture.Delay.Release();
+        var result = await pending;
+
+        Assert.IsFalse(result.Success);
+        Assert.AreEqual(0, fixture.Device.ApplyCount);
+    }
+
+    [TestMethod]
+    public async Task ApplyAsync_WhenSaveFails_ResumeKeepsPreviousSuccessfulSettings()
+    {
+        using var fixture = CoordinatorFixture.WithPersistedSettings();
+        await fixture.Coordinator.InitializeAsync();
+        fixture.Device.ResetCounts();
+        fixture.Store.SaveException = new IOException("Simulated save failure.");
+
+        var applyResult = await fixture.Coordinator.ApplyAsync(
+            BacklightSettings.CreateDefault() with { BrightnessPercent = 55 });
+        fixture.Device.ResetCounts();
+        var restore = fixture.Coordinator.RestoreAfterResumeAsync();
+        fixture.Delay.Release();
+        var restoreResult = await restore;
+
+        Assert.IsFalse(applyResult.Success);
+        Assert.IsTrue(restoreResult.Success);
+        Assert.HasCount(1, fixture.Device.AppliedSettings);
+        Assert.AreEqual(30, fixture.Device.AppliedSettings[0].BrightnessPercent);
+    }
+
     private sealed class CoordinatorFixture : IDisposable
     {
         private CoordinatorFixture(SettingsLoadResult loadResult)
@@ -153,6 +187,8 @@ public sealed class BacklightCoordinatorTests
 
         public int ProbeCount => Volatile.Read(ref _probeCount);
 
+        public List<BacklightSettings> AppliedSettings { get; } = [];
+
         public DeviceProbeResult Probe()
         {
             Interlocked.Increment(ref _probeCount);
@@ -164,6 +200,7 @@ public sealed class BacklightCoordinatorTests
             CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _applyCount);
+            AppliedSettings.Add(settings with { ZoneColors = [.. settings.ZoneColors] });
             var active = Interlocked.Increment(ref _activeApplyCount);
             UpdateMaximum(active);
             try
@@ -193,6 +230,7 @@ public sealed class BacklightCoordinatorTests
         {
             Interlocked.Exchange(ref _applyCount, 0);
             Interlocked.Exchange(ref _maximumConcurrentApplyCount, 0);
+            AppliedSettings.Clear();
         }
 
         private void UpdateMaximum(int candidate)
@@ -226,6 +264,8 @@ public sealed class BacklightCoordinatorTests
 
         public BacklightSettings? SavedSettings { get; private set; }
 
+        public Exception? SaveException { get; set; }
+
         public Task<SettingsLoadResult> LoadAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(_loadResult);
 
@@ -233,8 +273,13 @@ public sealed class BacklightCoordinatorTests
             BacklightSettings settings,
             CancellationToken cancellationToken = default)
         {
-            SavedSettings = settings;
             Interlocked.Increment(ref _saveCount);
+            if (SaveException is not null)
+            {
+                return Task.FromException(SaveException);
+            }
+
+            SavedSettings = settings;
             return Task.CompletedTask;
         }
     }
