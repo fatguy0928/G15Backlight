@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{6438D393-D9F9-4984-8E09-D1A5F545081F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "G15Backlight", "src\G15Backlight\G15Backlight.csproj", "{F07131B2-D430-4CB0-BC52-E6237C05D24D}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{2E4F94F1-DB07-452C-8C59-7322326980C3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "G15Backlight.Tests", "tests\G15Backlight.Tests\G15Backlight.Tests.csproj", "{03F05C50-4C21-4783-905A-8D95AF8314F7}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{F07131B2-D430-4CB0-BC52-E6237C05D24D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F07131B2-D430-4CB0-BC52-E6237C05D24D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F07131B2-D430-4CB0-BC52-E6237C05D24D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F07131B2-D430-4CB0-BC52-E6237C05D24D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{03F05C50-4C21-4783-905A-8D95AF8314F7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{03F05C50-4C21-4783-905A-8D95AF8314F7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{03F05C50-4C21-4783-905A-8D95AF8314F7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{03F05C50-4C21-4783-905A-8D95AF8314F7}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{F07131B2-D430-4CB0-BC52-E6237C05D24D} = {6438D393-D9F9-4984-8E09-D1A5F545081F}
+		{03F05C50-4C21-4783-905A-8D95AF8314F7} = {2E4F94F1-DB07-452C-8C59-7322326980C3}
+	EndGlobalSection
+EndGlobal
