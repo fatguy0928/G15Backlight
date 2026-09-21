@@ -1,0 +1,165 @@
+using G15Backlight.Devices;
+using G15Backlight.Models;
+
+namespace G15Backlight.Tests.Devices;
+
+[TestClass]
+public sealed class G15HidBacklightDeviceTests
+{
+    [TestMethod]
+    public async Task ApplyAsync_PerZone_ExchangesFourColorsThenBrightness()
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(featureReportLength: 34);
+        var device = new G15HidBacklightDevice(gateway);
+        var settings = BacklightSettings.CreateDefault() with
+        {
+            Mode = LightingMode.PerZone,
+            ZoneColors =
+            [
+                new(1, 2, 3),
+                new(4, 5, 6),
+                new(7, 8, 9),
+                new(10, 11, 12)
+            ],
+            BrightnessPercent = 40
+        };
+
+        await device.ApplyAsync(settings);
+
+        Assert.HasCount(5, gateway.Session.Requests);
+        CollectionAssert.AreEqual(
+            new byte[] { 0x03, 0x27, 1, 2, 3, 0, 1, 0 },
+            gateway.Session.Requests[0][..8]);
+        Assert.AreEqual(0x26, gateway.Session.Requests[4][1]);
+    }
+
+    [TestMethod]
+    public void Probe_UsesOnlyTheExactControllerIds()
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        var device = new G15HidBacklightDevice(gateway);
+
+        _ = device.Probe();
+
+        Assert.AreEqual(0x187C, gateway.LastVendorId);
+        Assert.AreEqual(0x0550, gateway.LastProductId);
+    }
+
+    [TestMethod]
+    public void Probe_RejectsMultipleMatchingDevices()
+    {
+        var device = new G15HidBacklightDevice(FakeHidGateway.WithEndpointCount(2));
+
+        var result = device.Probe();
+
+        Assert.IsFalse(result.IsReady);
+        Assert.AreEqual(DeviceErrorKind.MultipleDevices, result.Error);
+    }
+
+    [TestMethod]
+    public void Probe_RejectsUnexpectedReportLength()
+    {
+        var device = new G15HidBacklightDevice(FakeHidGateway.WithOneEndpoint(65));
+
+        var result = device.Probe();
+
+        Assert.AreEqual(DeviceErrorKind.IncompatibleReportLength, result.Error);
+    }
+
+    [TestMethod]
+    public async Task ApplyAsync_RejectsInvalidControllerResponse()
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        gateway.Session.ResponseFactory = _ => new byte[33];
+        var device = new G15HidBacklightDevice(gateway);
+
+        var error = await Assert.ThrowsExactlyAsync<BacklightDeviceException>(
+            () => device.ApplyAsync(BacklightSettings.CreateDefault()));
+
+        Assert.AreEqual(DeviceErrorKind.InvalidResponse, error.Kind);
+    }
+
+    [TestMethod]
+    public async Task ApplyAsync_WhenDimmingTransferFails_MapsTransferFailureAfterFourColors()
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        gateway.Session.ThrowOnExchangeCall = 5;
+        var device = new G15HidBacklightDevice(gateway);
+        var settings = BacklightSettings.CreateDefault() with { Mode = LightingMode.PerZone };
+
+        var error = await Assert.ThrowsExactlyAsync<BacklightDeviceException>(
+            () => device.ApplyAsync(settings));
+
+        Assert.AreEqual(DeviceErrorKind.TransferFailed, error.Kind);
+        Assert.HasCount(5, gateway.Session.Requests);
+        Assert.AreEqual(0x26, gateway.Session.Requests[4][1]);
+    }
+
+    private sealed class FakeHidGateway : IHidGateway
+    {
+        private readonly IReadOnlyList<HidEndpoint> _endpoints;
+
+        private FakeHidGateway(IReadOnlyList<HidEndpoint> endpoints)
+        {
+            _endpoints = endpoints;
+        }
+
+        public FakeHidSession Session { get; } = new();
+
+        public int? LastVendorId { get; private set; }
+
+        public int? LastProductId { get; private set; }
+
+        public static FakeHidGateway WithOneEndpoint(int featureReportLength) =>
+            new(
+            [
+                new HidEndpoint("fake-device-path", 0x187C, 0x0550, featureReportLength)
+            ]);
+
+        public static FakeHidGateway WithEndpointCount(int count) =>
+            new(Enumerable.Range(0, count)
+                .Select(index => new HidEndpoint($"fake-{index}", 0x187C, 0x0550, 34))
+                .ToArray());
+
+        public IReadOnlyList<HidEndpoint> Enumerate(int vendorId, int productId)
+        {
+            LastVendorId = vendorId;
+            LastProductId = productId;
+            return _endpoints;
+        }
+
+        public IHidSession Open(HidEndpoint endpoint) => Session;
+    }
+
+    private sealed class FakeHidSession : IHidSession
+    {
+        private int _exchangeCallCount;
+
+        public List<byte[]> Requests { get; } = [];
+
+        public Func<byte[], byte[]> ResponseFactory { get; set; } = _ =>
+        {
+            var response = new byte[33];
+            response[0] = 0x03;
+            return response;
+        };
+
+        public int? ThrowOnExchangeCall { get; set; }
+
+        public byte[] Exchange(byte[] protocolPayload)
+        {
+            Requests.Add([.. protocolPayload]);
+            _exchangeCallCount++;
+            if (_exchangeCallCount == ThrowOnExchangeCall)
+            {
+                throw new IOException("Simulated Feature Report failure.");
+            }
+
+            return ResponseFactory(protocolPayload);
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+}

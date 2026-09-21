@@ -1,0 +1,155 @@
+using G15Backlight.Models;
+using G15Backlight.Protocol;
+
+namespace G15Backlight.Devices;
+
+public sealed class G15HidBacklightDevice : IBacklightDevice
+{
+    public const int VendorId = 0x187C;
+    public const int ProductId = 0x0550;
+
+    private static readonly byte[] AllZones = [0, 1, 2, 3];
+    private readonly IHidGateway _gateway;
+
+    public G15HidBacklightDevice(IHidGateway gateway)
+    {
+        _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
+    }
+
+    public DeviceProbeResult Probe()
+    {
+        try
+        {
+            var endpoints = _gateway.Enumerate(VendorId, ProductId);
+            return endpoints.Count switch
+            {
+                0 => new(false, DeviceErrorKind.NotFound,
+                    "未检测到受支持的键盘灯控制器（187C:0550）。"),
+                > 1 => new(false, DeviceErrorKind.MultipleDevices,
+                    "检测到多个匹配的键盘灯控制器，为安全起见未进行操作。"),
+                _ when endpoints[0].MaxFeatureReportLength != HidFeatureReportCodec.FeatureReportLength =>
+                    new(false, DeviceErrorKind.IncompatibleReportLength,
+                        "控制器的 Feature Report 长度不兼容，未进行操作。"),
+                _ => new(true, null, "已检测到兼容的键盘灯控制器。")
+            };
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return new(false, DeviceErrorKind.AccessDenied,
+                $"当前用户无权访问键盘灯控制器：{exception.GetType().Name}。");
+        }
+        catch (IOException exception)
+        {
+            return new(false, DeviceErrorKind.TransferFailed,
+                $"读取键盘灯控制器信息失败：{exception.GetType().Name}。");
+        }
+    }
+
+    public Task ApplyAsync(
+        BacklightSettings settings,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!settings.IsValid())
+        {
+            throw new ArgumentException("Backlight settings are invalid.", nameof(settings));
+        }
+
+        var probe = Probe();
+        if (!probe.IsReady)
+        {
+            throw new BacklightDeviceException(
+                probe.Error ?? DeviceErrorKind.TransferFailed,
+                probe.UserMessage);
+        }
+
+        var endpoint = _gateway.Enumerate(VendorId, ProductId).Single();
+        var reports = BuildReports(settings);
+
+        IHidSession session;
+        try
+        {
+            session = _gateway.Open(endpoint);
+        }
+        catch (BacklightDeviceException)
+        {
+            throw;
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            throw new BacklightDeviceException(
+                DeviceErrorKind.AccessDenied,
+                "当前用户无权打开键盘灯控制器。",
+                exception);
+        }
+        catch (IOException exception)
+        {
+            throw new BacklightDeviceException(
+                DeviceErrorKind.BusyOrAccessDenied,
+                "无法打开键盘灯控制器。请关闭 AWCC、OpenRGB 或其他灯光程序后重试。",
+                exception);
+        }
+
+        using (session)
+        {
+            foreach (var report in reports)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                byte[] response;
+                try
+                {
+                    response = session.Exchange(report);
+                }
+                catch (BacklightDeviceException)
+                {
+                    throw;
+                }
+                catch (UnauthorizedAccessException exception)
+                {
+                    throw new BacklightDeviceException(
+                        DeviceErrorKind.AccessDenied,
+                        "当前用户无权访问键盘灯控制器。",
+                        exception);
+                }
+                catch (IOException exception)
+                {
+                    throw new BacklightDeviceException(
+                        DeviceErrorKind.TransferFailed,
+                        "与键盘灯控制器通信失败。请关闭其他灯光软件后重试。",
+                        exception);
+                }
+
+                if (response.Length != AlienFxPacketEncoder.ReportLength ||
+                    response[0] != 0x03 ||
+                    response.SequenceEqual(report))
+                {
+                    throw new BacklightDeviceException(
+                        DeviceErrorKind.InvalidResponse,
+                        "键盘灯控制器返回了无效响应。");
+                }
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static List<byte[]> BuildReports(BacklightSettings settings)
+    {
+        var reports = new List<byte[]>(capacity: 5);
+        if (settings.Mode == LightingMode.Uniform)
+        {
+            reports.Add(AlienFxPacketEncoder.BuildSetColor(settings.UniformColor, AllZones));
+        }
+        else
+        {
+            for (byte zone = 0; zone < settings.ZoneColors.Length; zone++)
+            {
+                reports.Add(AlienFxPacketEncoder.BuildSetColor(settings.ZoneColors[zone], [zone]));
+            }
+        }
+
+        var brightness = settings.IsEnabled ? settings.BrightnessPercent : 0;
+        reports.Add(AlienFxPacketEncoder.BuildBrightness(brightness, AllZones));
+        return reports;
+    }
+}

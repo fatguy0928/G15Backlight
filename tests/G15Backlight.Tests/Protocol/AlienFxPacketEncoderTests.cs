@@ -60,4 +60,18 @@ public sealed class AlienFxPacketEncoderTests
         CollectionAssert.AreEqual(payload, roundTrip);
         Assert.AreNotSame(payload, roundTrip);
     }
+
+    [TestMethod]
+    public void FeatureReportCodec_UnwrapAcceptsControllerAckWithDifferentCommandByte()
+    {
+        var featureReport = new byte[34];
+        featureReport[0] = 0x00;
+        featureReport[1] = 0x03;
+        featureReport[2] = 0x00;
+
+        var response = HidFeatureReportCodec.Unwrap(featureReport);
+
+        Assert.AreEqual(0x03, response[0]);
+        Assert.AreEqual(0x00, response[1]);
+    }
 }

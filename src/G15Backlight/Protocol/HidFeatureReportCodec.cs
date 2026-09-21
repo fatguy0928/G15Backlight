@@ -7,7 +7,7 @@ public static class HidFeatureReportCodec
     public static byte[] Wrap(byte[] protocolPayload)
     {
         ArgumentNullException.ThrowIfNull(protocolPayload);
-        ValidateProtocolPayload(protocolPayload);
+        ValidateProtocolPayload(protocolPayload, requireWhitelistedCommand: true);
 
         var featureReport = new byte[FeatureReportLength];
         featureReport[0] = 0x00;
@@ -30,11 +30,13 @@ public static class HidFeatureReportCodec
 
         var protocolPayload = new byte[AlienFxPacketEncoder.ReportLength];
         Buffer.BlockCopy(featureReport, 1, protocolPayload, 0, protocolPayload.Length);
-        ValidateProtocolPayload(protocolPayload);
+        ValidateProtocolPayload(protocolPayload, requireWhitelistedCommand: false);
         return protocolPayload;
     }
 
-    private static void ValidateProtocolPayload(byte[] protocolPayload)
+    private static void ValidateProtocolPayload(
+        byte[] protocolPayload,
+        bool requireWhitelistedCommand)
     {
         if (protocolPayload.Length != AlienFxPacketEncoder.ReportLength)
         {
@@ -48,7 +50,7 @@ public static class HidFeatureReportCodec
             throw new ArgumentException("AlienFX protocol payload must start with 0x03.", nameof(protocolPayload));
         }
 
-        if (protocolPayload[1] is not 0x26 and not 0x27)
+        if (requireWhitelistedCommand && protocolPayload[1] is not 0x26 and not 0x27)
         {
             throw new ArgumentException("Only color and brightness commands are allowed.", nameof(protocolPayload));
         }
