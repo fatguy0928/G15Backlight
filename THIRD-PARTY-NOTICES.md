@@ -36,7 +36,7 @@ HidSharp 是本程序的运行时依赖。框架依赖的单文件发布会把 N
 - 头文件：https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/master/Controllers/AlienwareController/AlienwareController.h
 - 项目许可证：https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/master/LICENSE
 
-用途：作为 Dell G15 5511 平台 ID、四区顺序、Feature Report 缓冲区和命令时序的附加协议参考。本项目未捆绑或复制 OpenRGB 的源代码或二进制文件。
+用途：作为 Dell G15 5511 平台 ID、四区顺序、34 字节报告缓冲区、Feature Report 兼容路径和命令时序的附加协议参考。本项目未捆绑或复制 OpenRGB 的源代码或二进制文件。
 
 ## 商标与认可
 

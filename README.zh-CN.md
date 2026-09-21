@@ -13,7 +13,7 @@ G15 Backlight 是一款面向 Dell G15 5511 四区 RGB 键盘的轻量级 Window
 - 运行环境：Microsoft .NET 8 Desktop Runtime x64；
 - 权限：普通用户权限，不需要管理员权限。
 
-程序只接受唯一匹配的控制器，并验证已知的 34 字节报告布局。本机目标控制器通过 HidSharp 报告为 `Feature=0 / Input=34 / Output=34`；程序也兼容直接报告 `Feature=34` 的同一控制器。其他长度组合会被拒绝。
+程序只接受唯一匹配的控制器，并验证已知的 34 字节报告布局。本机目标控制器报告为 `Feature=0 / Input=34 / Output=34`，程序会使用 Windows HID Output/Input 控制报告；如果同一控制器直接报告 `Feature=34`，则使用 Feature Report。其他长度组合会被拒绝。
 
 [下载 .NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)
 
@@ -99,7 +99,8 @@ G15 Backlight 是一款面向 Dell G15 5511 四区 RGB 键盘的轻量级 Window
 | 报告长度不兼容 | 报告布局不是 `Feature=34` 或目标机的 `0/34/34` | 不要绕过检查；保留日志和设备信息 |
 | 当前用户无权访问 | Windows 拒绝打开控制器 | 退出其他 RGB 工具后以普通用户重试；不要安装通用 WinUSB 驱动 |
 | 控制器被占用 | 其他程序持有控制器 | 完全退出 AWCC、OpenRGB、AlienFX Tools 等程序后重试 |
-| Feature Report 传输失败 | 写入或读取时发生 I/O 错误 | 停止连续重试；退出冲突软件并重启电脑；保留日志 |
+| HID 命令发送失败 | Output 或 Feature 命令没有成功发送 | 停止连续重试；确认设备仍正常后重试；保留日志 |
+| HID 响应读取失败 | 命令可能已发送，但未能读取 Input 或 Feature 响应 | 先观察键盘当前状态，不要连续点击；保留日志 |
 | 控制器响应无效 | 返回长度、Report ID、协议头或响应内容未通过校验 | 立即停止应用并退出程序；保留日志后排查 |
 | 设置文件无效 | JSON 损坏、残缺或版本不受支持 | 程序不会自动写灯；先备份原文件，再决定是否重建 |
 | 设置无法保存 | `%LocalAppData%` 写入失败 | 检查磁盘空间和目录权限；最近一次有效设置不会被覆盖 |

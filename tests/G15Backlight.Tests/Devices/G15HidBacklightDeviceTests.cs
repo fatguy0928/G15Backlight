@@ -149,6 +149,38 @@ public sealed class G15HidBacklightDeviceTests
     }
 
     [TestMethod]
+    public async Task ApplyAsync_OutputInputSession_AcceptsExactEchoResponses()
+    {
+        var gateway = FakeHidGateway.WithEndpoint(
+            featureReportLength: 0,
+            inputReportLength: 34,
+            outputReportLength: 34);
+        gateway.Session.ExpectsEchoResponse = true;
+        gateway.Session.ResponseFactory = request => [.. request];
+        var device = new G15HidBacklightDevice(gateway);
+
+        await device.ApplyAsync(BacklightSettings.CreateDefault());
+
+        Assert.HasCount(2, gateway.Session.Requests);
+    }
+
+    [TestMethod]
+    public async Task ApplyAsync_OutputInputSession_RejectsNonEchoResponse()
+    {
+        var gateway = FakeHidGateway.WithEndpoint(
+            featureReportLength: 0,
+            inputReportLength: 34,
+            outputReportLength: 34);
+        gateway.Session.ExpectsEchoResponse = true;
+        var device = new G15HidBacklightDevice(gateway);
+
+        var error = await Assert.ThrowsExactlyAsync<BacklightDeviceException>(
+            () => device.ApplyAsync(BacklightSettings.CreateDefault()));
+
+        Assert.AreEqual(DeviceErrorKind.InvalidResponse, error.Kind);
+    }
+
+    [TestMethod]
     public async Task ApplyAsync_WhenDimmingTransferFails_MapsTransferFailureAfterFourColors()
     {
         var gateway = FakeHidGateway.WithOneEndpoint(34);
@@ -229,6 +261,8 @@ public sealed class G15HidBacklightDeviceTests
         };
 
         public int? ThrowOnExchangeCall { get; set; }
+
+        public bool ExpectsEchoResponse { get; set; }
 
         public byte[] Exchange(byte[] protocolPayload)
         {

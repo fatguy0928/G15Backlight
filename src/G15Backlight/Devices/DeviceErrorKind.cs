@@ -8,5 +8,7 @@ public enum DeviceErrorKind
     AccessDenied,
     BusyOrAccessDenied,
     TransferFailed,
+    SendFailed,
+    ReceiveFailed,
     InvalidResponse
 }

@@ -2,6 +2,8 @@ namespace G15Backlight.Devices;
 
 public interface IHidSession : IDisposable
 {
+    bool ExpectsEchoResponse { get; }
+
     byte[] Exchange(byte[] protocolPayload);
 }
 
