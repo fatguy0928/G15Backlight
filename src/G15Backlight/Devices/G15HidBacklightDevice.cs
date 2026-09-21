@@ -122,7 +122,7 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
                 _ when endpoints[0].VendorId != VendorId || endpoints[0].ProductId != ProductId =>
                     new(false, DeviceErrorKind.NotFound,
                         "未检测到受支持的键盘灯控制器（187C:0550）。"),
-                _ when endpoints[0].MaxFeatureReportLength != HidFeatureReportCodec.FeatureReportLength =>
+                _ when !endpoints[0].HasCompatibleReportLayout =>
                     new(false, DeviceErrorKind.IncompatibleReportLength,
                         "控制器的 Feature Report 长度不兼容，未进行操作。"),
                 _ => new(true, null, "已检测到兼容的键盘灯控制器。")

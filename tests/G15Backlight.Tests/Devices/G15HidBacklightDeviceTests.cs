@@ -78,6 +78,34 @@ public sealed class G15HidBacklightDeviceTests
     }
 
     [TestMethod]
+    public void Probe_AcceptsDellDescriptorQuirkWithZeroFeatureAndThirtyFourByteIoReports()
+    {
+        var gateway = FakeHidGateway.WithEndpoint(
+            featureReportLength: 0,
+            inputReportLength: 34,
+            outputReportLength: 34);
+        var device = new G15HidBacklightDevice(gateway);
+
+        var result = device.Probe();
+
+        Assert.IsTrue(result.IsReady);
+    }
+
+    [TestMethod]
+    public void Probe_RejectsZeroFeatureLengthWithoutExactIoReportFallback()
+    {
+        var gateway = FakeHidGateway.WithEndpoint(
+            featureReportLength: 0,
+            inputReportLength: 65,
+            outputReportLength: 34);
+        var device = new G15HidBacklightDevice(gateway);
+
+        var result = device.Probe();
+
+        Assert.AreEqual(DeviceErrorKind.IncompatibleReportLength, result.Error);
+    }
+
+    [TestMethod]
     public async Task ApplyAsync_RejectsInvalidControllerResponse()
     {
         var gateway = FakeHidGateway.WithOneEndpoint(34);
@@ -124,9 +152,21 @@ public sealed class G15HidBacklightDeviceTests
         public int EnumerateCount { get; private set; }
 
         public static FakeHidGateway WithOneEndpoint(int featureReportLength) =>
+            WithEndpoint(featureReportLength, 0, 0);
+
+        public static FakeHidGateway WithEndpoint(
+            int featureReportLength,
+            int inputReportLength,
+            int outputReportLength) =>
             new(
             [
-                new HidEndpoint("fake-device-path", 0x187C, 0x0550, featureReportLength)
+                new HidEndpoint(
+                    "fake-device-path",
+                    0x187C,
+                    0x0550,
+                    featureReportLength,
+                    inputReportLength,
+                    outputReportLength)
             ]);
 
         public static FakeHidGateway WithEndpointCount(int count) =>

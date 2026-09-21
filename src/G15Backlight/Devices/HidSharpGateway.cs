@@ -12,7 +12,9 @@ public sealed class HidSharpGateway : IHidGateway
                 device.DevicePath,
                 device.VendorID,
                 device.ProductID,
-                device.GetMaxFeatureReportLength()))
+                device.GetMaxFeatureReportLength(),
+                device.GetMaxInputReportLength(),
+                device.GetMaxOutputReportLength()))
             .ToArray();
 
     public IHidSession Open(HidEndpoint endpoint)
@@ -35,8 +37,14 @@ public sealed class HidSharpGateway : IHidGateway
                     "无法打开键盘灯控制器。请关闭 AWCC、OpenRGB 或其他灯光程序后重试。");
             }
 
-            if (device.GetMaxFeatureReportLength() != HidFeatureReportCodec.FeatureReportLength ||
-                endpoint.MaxFeatureReportLength != HidFeatureReportCodec.FeatureReportLength)
+            var currentEndpoint = new HidEndpoint(
+                device.DevicePath,
+                device.VendorID,
+                device.ProductID,
+                device.GetMaxFeatureReportLength(),
+                device.GetMaxInputReportLength(),
+                device.GetMaxOutputReportLength());
+            if (!endpoint.HasCompatibleReportLayout || !currentEndpoint.HasCompatibleReportLayout)
             {
                 throw new BacklightDeviceException(
                     DeviceErrorKind.IncompatibleReportLength,
