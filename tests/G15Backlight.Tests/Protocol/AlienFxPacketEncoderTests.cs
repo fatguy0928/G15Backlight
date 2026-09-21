@@ -1,0 +1,63 @@
+using G15Backlight.Models;
+using G15Backlight.Protocol;
+
+namespace G15Backlight.Tests.Protocol;
+
+[TestClass]
+public sealed class AlienFxPacketEncoderTests
+{
+    [TestMethod]
+    public void BuildSetColor_EncodesAllFourZones()
+    {
+        var report = AlienFxPacketEncoder.BuildSetColor(
+            new RgbColor(0x11, 0x22, 0x33), [0, 1, 2, 3]);
+
+        CollectionAssert.AreEqual(
+            new byte[] { 0x03, 0x27, 0x11, 0x22, 0x33, 0x00, 0x04, 0x00, 0x01, 0x02, 0x03 },
+            report[..11]);
+        Assert.AreEqual(33, report.Length);
+        Assert.IsTrue(report[11..].All(value => value == 0));
+    }
+
+    [TestMethod]
+    public void BuildBrightness_ConvertsTwentyFivePercentToSeventyFivePercentDimming()
+    {
+        var report = AlienFxPacketEncoder.BuildBrightness(25, [0, 1, 2, 3]);
+
+        CollectionAssert.AreEqual(
+            new byte[] { 0x03, 0x26, 75, 0x00, 0x04, 0x00, 0x01, 0x02, 0x03 },
+            report[..9]);
+    }
+
+    [TestMethod]
+    [DataRow(-1)]
+    [DataRow(101)]
+    public void BuildBrightness_RejectsOutOfRangeValues(int brightness)
+    {
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(
+            () => AlienFxPacketEncoder.BuildBrightness(brightness, [0]));
+    }
+
+    [TestMethod]
+    public void BuildSetColor_RejectsUnknownOrDuplicateZones()
+    {
+        Assert.ThrowsExactly<ArgumentException>(
+            () => AlienFxPacketEncoder.BuildSetColor(new RgbColor(1, 2, 3), [0, 4]));
+        Assert.ThrowsExactly<ArgumentException>(
+            () => AlienFxPacketEncoder.BuildSetColor(new RgbColor(1, 2, 3), [1, 1]));
+    }
+
+    [TestMethod]
+    public void FeatureReportCodec_AddsAndRemovesZeroReportId()
+    {
+        var payload = AlienFxPacketEncoder.BuildBrightness(50, [0, 1, 2, 3]);
+
+        var featureReport = HidFeatureReportCodec.Wrap(payload);
+        var roundTrip = HidFeatureReportCodec.Unwrap(featureReport);
+
+        Assert.AreEqual(34, featureReport.Length);
+        Assert.AreEqual(0x00, featureReport[0]);
+        CollectionAssert.AreEqual(payload, roundTrip);
+        Assert.AreNotSame(payload, roundTrip);
+    }
+}
