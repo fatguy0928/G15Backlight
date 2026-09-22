@@ -4,12 +4,29 @@ namespace G15Backlight.Application;
 
 public sealed record OperationResult(bool Success, string UserMessage)
 {
-    public static OperationResult Successful(string userMessage) => new(true, userMessage);
+    public bool HardwareApplied { get; init; }
 
-    public static OperationResult Failed(string userMessage) => new(false, userMessage);
+    public bool? AppliedEnabled { get; init; }
+
+    public static OperationResult Successful(string userMessage, bool? appliedEnabled = null) =>
+        new(true, userMessage)
+        {
+            HardwareApplied = appliedEnabled.HasValue,
+            AppliedEnabled = appliedEnabled
+        };
+
+    public static OperationResult Failed(string userMessage, bool? appliedEnabled = null) =>
+        new(false, userMessage)
+        {
+            HardwareApplied = appliedEnabled.HasValue,
+            AppliedEnabled = appliedEnabled
+        };
 }
 
 public sealed record InitializationResult(
     BacklightSettings Settings,
     bool DeviceReady,
-    string UserMessage);
+    string UserMessage)
+{
+    public bool HardwareApplied { get; init; }
+}

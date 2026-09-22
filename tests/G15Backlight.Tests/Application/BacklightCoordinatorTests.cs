@@ -14,8 +14,9 @@ public sealed class BacklightCoordinatorTests
     {
         using var fixture = CoordinatorFixture.FirstLaunch();
 
-        await fixture.Coordinator.InitializeAsync();
+        var result = await fixture.Coordinator.InitializeAsync();
 
+        Assert.IsFalse(result.HardwareApplied);
         Assert.AreEqual(1, fixture.Device.ProbeCount);
         Assert.AreEqual(0, fixture.Device.ApplyCount);
     }
@@ -28,6 +29,34 @@ public sealed class BacklightCoordinatorTests
         var result = await fixture.Coordinator.InitializeAsync();
 
         Assert.IsTrue(result.DeviceReady);
+        Assert.IsTrue(result.HardwareApplied);
+        Assert.AreEqual(1, fixture.Device.ApplyCount);
+        Assert.AreEqual(0, fixture.Store.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task InitializeAsync_ProbeFailure_DoesNotConfirmHardwareState()
+    {
+        using var fixture = CoordinatorFixture.WithPersistedSettings();
+        fixture.Device.ProbeFailureKind = DeviceErrorKind.NotFound;
+
+        var result = await fixture.Coordinator.InitializeAsync();
+
+        Assert.IsFalse(result.DeviceReady);
+        Assert.IsFalse(result.HardwareApplied);
+        Assert.AreEqual(0, fixture.Device.ApplyCount);
+    }
+
+    [TestMethod]
+    public async Task InitializeAsync_RestoreFailure_DoesNotConfirmLoadedHardwareState()
+    {
+        using var fixture = CoordinatorFixture.WithPersistedSettings();
+        fixture.Device.FailureKind = DeviceErrorKind.TransferFailed;
+
+        var result = await fixture.Coordinator.InitializeAsync();
+
+        Assert.IsFalse(result.DeviceReady);
+        Assert.IsFalse(result.HardwareApplied);
         Assert.AreEqual(1, fixture.Device.ApplyCount);
         Assert.AreEqual(0, fixture.Store.SaveCount);
     }
@@ -41,6 +70,8 @@ public sealed class BacklightCoordinatorTests
             BacklightSettings.CreateDefault() with { BrightnessPercent = 55 });
 
         Assert.IsFalse(result.Success);
+        Assert.IsFalse(result.HardwareApplied);
+        Assert.IsNull(result.AppliedEnabled);
         Assert.AreEqual(0, fixture.Store.SaveCount);
     }
 
@@ -56,6 +87,9 @@ public sealed class BacklightCoordinatorTests
         fixture.Delay.Release();
         await Task.WhenAll(first, second);
 
+        Assert.IsFalse((await second).HardwareApplied);
+        Assert.IsNull((await second).AppliedEnabled);
+        Assert.IsTrue((await first).HardwareApplied);
         Assert.AreEqual(1, fixture.Device.ApplyCount);
         Assert.AreEqual(1, fixture.Device.MaximumConcurrentApplyCount);
     }
@@ -68,8 +102,10 @@ public sealed class BacklightCoordinatorTests
 
         Assert.AreEqual(0, fixture.Store.SaveCount);
         fixture.Device.Release();
-        await pending;
+        var result = await pending;
 
+        Assert.IsTrue(result.HardwareApplied);
+        Assert.IsTrue(result.AppliedEnabled);
         Assert.AreEqual(1, fixture.Store.SaveCount);
     }
 
@@ -122,9 +158,47 @@ public sealed class BacklightCoordinatorTests
         var restoreResult = await restore;
 
         Assert.IsFalse(applyResult.Success);
+        Assert.IsTrue(applyResult.HardwareApplied);
         Assert.IsTrue(restoreResult.Success);
+        Assert.IsTrue(restoreResult.HardwareApplied);
         Assert.HasCount(1, fixture.Device.AppliedSettings);
         Assert.AreEqual(30, fixture.Device.AppliedSettings[0].BrightnessPercent);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ApplyAsync_SaveFailureOrCancellation_ReportsAppliedHardware(bool cancelSave)
+    {
+        using var fixture = CoordinatorFixture.FirstLaunch();
+        fixture.Store.SaveException = cancelSave
+            ? new OperationCanceledException("Simulated save cancellation.")
+            : new IOException("Simulated save failure.");
+
+        var result = await fixture.Coordinator.ApplyAsync(
+            BacklightSettings.CreateDefault() with { IsEnabled = false });
+
+        Assert.IsFalse(result.Success);
+        Assert.IsTrue(result.HardwareApplied);
+        Assert.IsFalse(result.AppliedEnabled);
+        Assert.AreEqual(1, fixture.Device.ApplyCount);
+    }
+
+    [TestMethod]
+    public async Task ApplyAsync_CancelledDuringHardware_DoesNotReportAppliedHardware()
+    {
+        using var fixture = CoordinatorFixture.WithBlockedDevice();
+        using var cancellation = new CancellationTokenSource();
+        var pending = fixture.Coordinator.ApplyAsync(
+            BacklightSettings.CreateDefault(), cancellation.Token);
+        cancellation.Cancel();
+
+        var result = await pending;
+
+        Assert.IsFalse(result.Success);
+        Assert.IsFalse(result.HardwareApplied);
+        Assert.IsNull(result.AppliedEnabled);
+        Assert.AreEqual(0, fixture.Store.SaveCount);
     }
 
     private sealed class CoordinatorFixture : IDisposable
@@ -181,6 +255,8 @@ public sealed class BacklightCoordinatorTests
 
         public DeviceErrorKind? FailureKind { get; set; }
 
+        public DeviceErrorKind? ProbeFailureKind { get; set; }
+
         public int ApplyCount => Volatile.Read(ref _applyCount);
 
         public int MaximumConcurrentApplyCount => Volatile.Read(ref _maximumConcurrentApplyCount);
@@ -192,6 +268,11 @@ public sealed class BacklightCoordinatorTests
         public DeviceProbeResult Probe()
         {
             Interlocked.Increment(ref _probeCount);
+            if (ProbeFailureKind is { } kind)
+            {
+                return new DeviceProbeResult(false, kind, "模拟探测失败。");
+            }
+
             return new DeviceProbeResult(true, null, "设备已就绪。");
         }
 

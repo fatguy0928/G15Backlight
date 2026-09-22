@@ -5,6 +5,7 @@ public sealed partial class MainForm
     private Label _deviceStatusLabel = null!;
     private Label _operationStatusLabel = null!;
     private Label _brightnessValueLabel = null!;
+    private Label _hotkeyStatusLabel = null!;
     private CheckBox _enabledCheckBox = null!;
     private RadioButton _uniformModeRadio = null!;
     private RadioButton _perZoneModeRadio = null!;
@@ -18,7 +19,7 @@ public sealed partial class MainForm
         SuspendLayout();
 
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(620, 600);
+        ClientSize = new Size(620, 660);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = true;
@@ -30,9 +31,10 @@ public sealed partial class MainForm
             ColumnCount = 1,
             Dock = DockStyle.Fill,
             Padding = new Padding(22, 18, 22, 18),
-            RowCount = 9
+            RowCount = 10
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -222,6 +224,16 @@ public sealed partial class MainForm
         _applyButton.Click += OnApplyClicked;
         root.Controls.Add(_applyButton, 0, 7);
 
+        _hotkeyStatusLabel = new Label
+        {
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            ForeColor = Color.DimGray,
+            Margin = new Padding(0, 0, 0, 10),
+            Text = "正在注册背光快捷键…"
+        };
+        root.Controls.Add(_hotkeyStatusLabel, 0, 8);
+
         _operationStatusLabel = new Label
         {
             AutoEllipsis = true,
@@ -230,7 +242,7 @@ public sealed partial class MainForm
             Text = "修改后的设置需点击“应用”；已保存设置会在启动或唤醒后自动恢复。",
             TextAlign = ContentAlignment.TopLeft
         };
-        root.Controls.Add(_operationStatusLabel, 0, 8);
+        root.Controls.Add(_operationStatusLabel, 0, 9);
 
         Controls.Add(root);
         AcceptButton = _applyButton;

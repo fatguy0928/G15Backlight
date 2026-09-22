@@ -111,6 +111,131 @@ public sealed class HidReportTransportTests
             transport.Events);
     }
 
+    [TestMethod]
+    public void Exchange_OutputInput_WaitsLongerForRuntimeControlsBeforeReading()
+    {
+        var transport = new FakeReportTransport();
+        var waits = new List<TimeSpan>();
+        using var session = new HidReportSession(
+            transport, HidResponsePolicy.OutputInputAcknowledgement, waits.Add);
+
+        session.Exchange(AlienFxPacketEncoder.BuildBeginStatic());
+        session.Exchange(AlienFxPacketEncoder.BuildPlayStatic());
+        session.Exchange(AlienFxPacketEncoder.BuildBrightness(25, [0, 1, 2, 3]));
+
+        CollectionAssert.AreEqual(
+            new[] { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(60) },
+            waits);
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(3)]
+    public void Exchange_OutputInput_RuntimeControlEchoReturnsAfterOneDelayedRead(int subcommand)
+    {
+        var transport = new FakeReportTransport
+        {
+            ReceiveFactory = (request, _) => (byte[])request.Clone()
+        };
+        var waits = new List<TimeSpan>();
+        using var session = new HidReportSession(
+            transport, HidResponsePolicy.OutputInputAcknowledgement, waits.Add);
+        var payload = new byte[33];
+        new byte[] { 3, 0x21, 0, (byte)subcommand, subcommand == 3 ? (byte)0 : (byte)255, 255 }
+            .CopyTo(payload, 0);
+
+        var response = session.Exchange(payload);
+
+        CollectionAssert.AreEqual(payload, response);
+        Assert.HasCount(1, transport.SentReports);
+        Assert.HasCount(1, transport.ReceiveBuffersBeforeFill);
+        CollectionAssert.AreEqual(new[] { TimeSpan.FromSeconds(1) }, waits);
+    }
+
+    [TestMethod]
+    public void Exchange_OutputInput_WaitsThroughEchoesWithoutResending()
+    {
+        var transport = new FakeReportTransport
+        {
+            ReceiveFactory = (request, call) => call <= 2
+                ? (byte[])request.Clone()
+                : new byte[34] { 0, 3, 0x26, 70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+        };
+        var waits = new List<TimeSpan>();
+        using var session = new HidReportSession(
+            transport, HidResponsePolicy.OutputInputAcknowledgement, waits.Add);
+
+        var response = session.Exchange(AlienFxPacketEncoder.BuildBrightness(30, [0, 1, 2, 3]));
+
+        Assert.HasCount(1, transport.SentReports);
+        Assert.HasCount(3, transport.ReceiveBuffersBeforeFill);
+        Assert.IsTrue(transport.ReceiveBuffersBeforeFill.All(buffer => buffer.All(b => b == 0)));
+        CollectionAssert.AreEqual(new byte[] { 3, 0x26, 70, 0, 0, 0, 0, 0, 0 }, response[..9]);
+        Assert.AreEqual(TimeSpan.FromMilliseconds(60), waits[0]);
+        Assert.IsTrue(waits.Skip(1).All(delay => delay <= TimeSpan.FromMilliseconds(100)));
+    }
+
+    [TestMethod]
+    public void Exchange_OutputInput_UnchangingEchoTimesOutWithoutResending()
+    {
+        var transport = new FakeReportTransport
+        {
+            ReceiveFactory = (request, _) => (byte[])request.Clone()
+        };
+        using var session = new HidReportSession(
+            transport, HidResponsePolicy.OutputInputAcknowledgement, _ => { });
+
+        var error = Assert.ThrowsExactly<BacklightDeviceException>(() =>
+            session.Exchange(AlienFxPacketEncoder.BuildBrightness(30, [0, 1, 2, 3])));
+
+        Assert.AreEqual(DeviceErrorKind.ReceiveFailed, error.Kind);
+        Assert.HasCount(1, transport.SentReports);
+        Assert.IsTrue(transport.ReceiveBuffersBeforeFill.Count is > 1 and <= 31);
+    }
+
+    [TestMethod]
+    public void Exchange_OutputInput_ReceiveErrorAfterEchoStopsWithoutResending()
+    {
+        var receiveError = new IOException("Simulated receive failure after pending echo.");
+        var transport = new FakeReportTransport
+        {
+            ReceiveFactory = (request, call) => call == 1
+                ? (byte[])request.Clone()
+                : throw receiveError
+        };
+        using var session = new HidReportSession(
+            transport, HidResponsePolicy.OutputInputAcknowledgement, _ => { });
+
+        var error = Assert.ThrowsExactly<BacklightDeviceException>(() =>
+            session.Exchange(AlienFxPacketEncoder.BuildBrightness(30, [0, 1, 2, 3])));
+
+        Assert.AreEqual(DeviceErrorKind.ReceiveFailed, error.Kind);
+        Assert.AreSame(receiveError, error.InnerException);
+        Assert.HasCount(1, transport.SentReports);
+        Assert.HasCount(2, transport.ReceiveBuffersBeforeFill);
+    }
+
+    [TestMethod]
+    public void Exchange_OutputInput_MalformedResponseAfterEchoStopsWithoutResending()
+    {
+        var transport = new FakeReportTransport
+        {
+            ReceiveFactory = (request, call) => call == 1
+                ? (byte[])request.Clone()
+                : new byte[34]
+        };
+        using var session = new HidReportSession(
+            transport, HidResponsePolicy.OutputInputAcknowledgement, _ => { });
+
+        var error = Assert.ThrowsExactly<BacklightDeviceException>(() =>
+            session.Exchange(AlienFxPacketEncoder.BuildBrightness(30, [0, 1, 2, 3])));
+
+        Assert.AreEqual(DeviceErrorKind.InvalidResponse, error.Kind);
+        Assert.HasCount(1, transport.SentReports);
+        Assert.HasCount(2, transport.ReceiveBuffersBeforeFill);
+    }
+
     private sealed class FakeReportTransport : IHidReportTransport
     {
         public List<byte[]> SentReports { get; } = [];
@@ -124,6 +249,8 @@ public sealed class HidReportTransportTests
         public Exception? SendException { get; init; }
 
         public Exception? ReceiveException { get; init; }
+
+        public Func<byte[], int, byte[]>? ReceiveFactory { get; init; }
 
         public void Send(byte[] report)
         {
@@ -146,6 +273,12 @@ public sealed class HidReportTransportTests
             }
 
             LastReceiveBufferLength = report.Length;
+            if (ReceiveFactory is not null)
+            {
+                ReceiveFactory(SentReports[^1], ReceiveBuffersBeforeFill.Count).CopyTo(report, 0);
+                return;
+            }
+
             report[0] = 0x00;
             report[1] = 0x03;
         }

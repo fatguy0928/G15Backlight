@@ -7,6 +7,97 @@ namespace G15Backlight.Tests.Protocol;
 public sealed class AlienFxPacketEncoderTests
 {
     [TestMethod]
+    public void StartRuntime_OnlyAllowsTheUnsavedSlot()
+    {
+        var packet = AlienFxPacketEncoder.BuildBeginStatic();
+        CollectionAssert.AreEqual(new byte[] { 3, 0x21, 0, 1, 255, 255 }, packet[..6]);
+        Assert.AreEqual(34, HidFeatureReportCodec.Wrap(packet).Length);
+        foreach (var slot in new ushort[] { 0, 8, 0x61, 0xFF, 0xFFFE })
+        {
+            var invalid = (byte[])packet.Clone();
+            invalid[4] = (byte)(slot >> 8);
+            invalid[5] = (byte)slot;
+            Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(invalid));
+        }
+    }
+
+    [TestMethod]
+    public void RuntimeStaticPackets_TargetOnlyUnsavedSlotAndStaticAction()
+    {
+        CollectionAssert.AreEqual(
+            new byte[] { 3, 0x21, 0, 1, 0xFF, 0xFF, 0, 0 },
+            AlienFxPacketEncoder.BuildBeginStatic()[..8]);
+        CollectionAssert.AreEqual(
+            new byte[] { 3, 0x21, 0, 3, 0x00, 0xFF, 0, 0 },
+            AlienFxPacketEncoder.BuildPlayStatic()[..8]);
+        foreach (var packet in new[]
+        {
+            AlienFxPacketEncoder.BuildBeginStatic(),
+            AlienFxPacketEncoder.BuildSelectZones([0, 1, 2, 3]),
+            AlienFxPacketEncoder.BuildStaticAction(new RgbColor(255, 0, 0)),
+            AlienFxPacketEncoder.BuildPlayStatic()
+        })
+        {
+            Assert.AreEqual(33, packet.Length);
+            Assert.AreEqual(34, HidFeatureReportCodec.Wrap(packet).Length);
+        }
+    }
+
+    [TestMethod]
+    public void RuntimeControlWhitelist_RequiresCapturedStartAndFinishIds()
+    {
+        var beginWithFinishId = AlienFxPacketEncoder.BuildBeginStatic();
+        beginWithFinishId[4] = 0;
+        var playWithStartId = AlienFxPacketEncoder.BuildPlayStatic();
+        playWithStartId[4] = 0xFF;
+
+        Assert.ThrowsExactly<ArgumentException>(() =>
+            HidFeatureReportCodec.Wrap(beginWithFinishId));
+        Assert.ThrowsExactly<ArgumentException>(() =>
+            HidFeatureReportCodec.Wrap(playWithStartId));
+    }
+
+    [TestMethod]
+    [DataRow(2)]
+    [DataRow(4)]
+    [DataRow(5)]
+    [DataRow(6)]
+    [DataRow(7)]
+    public void RuntimeWhitelist_RejectsSavePlayStoredDefaultAndStartup(int subcommand)
+    {
+        var packet = AlienFxPacketEncoder.BuildBeginStatic();
+        packet[3] = (byte)subcommand;
+        Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(packet));
+    }
+
+    [TestMethod]
+    public void RuntimeWhitelist_RejectsSavedSlotsAndMalformedPadding()
+    {
+        var slot = AlienFxPacketEncoder.BuildBeginStatic();
+        slot[4] = 0;
+        slot[5] = 0x61;
+        var padded = AlienFxPacketEncoder.BuildBeginStatic();
+        padded[32] = 1;
+        Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(slot));
+        Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(padded));
+    }
+
+    [TestMethod]
+    public void StaticAction_EncodesOnlyCapturedStaticParameters()
+    {
+        var select = AlienFxPacketEncoder.BuildSelectZones([0, 1, 2, 3]);
+        var action = AlienFxPacketEncoder.BuildStaticAction(new RgbColor(0, 255, 0));
+        CollectionAssert.AreEqual(new byte[] { 3, 0x23, 1, 0, 4, 0, 1, 2, 3 }, select[..9]);
+        CollectionAssert.AreEqual(new byte[] { 3, 0x24, 0, 7, 0xD0, 0, 0x64, 0, 255, 0 }, action[..10]);
+        Assert.AreEqual(34, HidFeatureReportCodec.Wrap(select).Length);
+        Assert.AreEqual(34, HidFeatureReportCodec.Wrap(action).Length);
+        select[5] = 4;
+        action[2] = 2;
+        Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(select));
+        Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(action));
+    }
+
+    [TestMethod]
     public void BuildSetColor_EncodesAllFourZones()
     {
         var report = AlienFxPacketEncoder.BuildSetColor(

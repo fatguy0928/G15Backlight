@@ -31,6 +31,12 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
             throw new ArgumentException("Backlight settings are invalid.", nameof(settings));
         }
 
+        var snapshot = settings with { ZoneColors = [.. settings.ZoneColors] };
+        return Task.Run(() => Apply(snapshot, cancellationToken), cancellationToken);
+    }
+
+    private void Apply(BacklightSettings settings, CancellationToken cancellationToken)
+    {
         var resolution = ResolveEndpoint();
         if (!resolution.Result.IsReady || resolution.Endpoint is null)
         {
@@ -95,13 +101,15 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
                 }
 
                 var isEchoResponse = response.SequenceEqual(report);
+                var isRuntimeFinishPlay = report[1] == 0x21 && report[3] == 3;
                 var isValidResponse = response.Length == AlienFxPacketEncoder.ReportLength &&
                     response[0] == 0x03 &&
+                    (!isRuntimeFinishPlay || response[4] == 0) &&
                     (session.ResponsePolicy switch
                     {
                         HidResponsePolicy.FeatureNonEcho => !isEchoResponse,
-                        HidResponsePolicy.OutputInputEchoOrMatchingCommand =>
-                            response[1] == report[1],
+                        HidResponsePolicy.OutputInputAcknowledgement =>
+                            (report[1] == 0x21 || !isEchoResponse) && response[1] == report[1],
                         _ => false
                     });
                 if (!isValidResponse)
@@ -113,7 +121,6 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
             }
         }
 
-        return Task.CompletedTask;
     }
 
     private (DeviceProbeResult Result, HidEndpoint? Endpoint) ResolveEndpoint()
@@ -151,19 +158,30 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
 
     private static List<byte[]> BuildReports(BacklightSettings settings)
     {
-        var reports = new List<byte[]>(capacity: 5);
+        if (!settings.IsEnabled)
+        {
+            return [AlienFxPacketEncoder.BuildBrightness(0, AllZones)];
+        }
+
+        var reports = new List<byte[]>(capacity: 11)
+        {
+            AlienFxPacketEncoder.BuildBeginStatic()
+        };
         if (settings.Mode == LightingMode.Uniform)
         {
-            reports.Add(AlienFxPacketEncoder.BuildSetColor(settings.UniformColor, AllZones));
+            reports.Add(AlienFxPacketEncoder.BuildSelectZones(AllZones));
+            reports.Add(AlienFxPacketEncoder.BuildStaticAction(settings.UniformColor));
         }
         else
         {
             for (byte zone = 0; zone < settings.ZoneColors.Length; zone++)
             {
-                reports.Add(AlienFxPacketEncoder.BuildSetColor(settings.ZoneColors[zone], [zone]));
+                reports.Add(AlienFxPacketEncoder.BuildSelectZones([zone]));
+                reports.Add(AlienFxPacketEncoder.BuildStaticAction(settings.ZoneColors[zone]));
             }
         }
 
+        reports.Add(AlienFxPacketEncoder.BuildPlayStatic());
         var brightness = settings.IsEnabled ? settings.BrightnessPercent : 0;
         reports.Add(AlienFxPacketEncoder.BuildBrightness(brightness, AllZones));
         return reports;

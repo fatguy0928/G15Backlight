@@ -7,7 +7,20 @@ namespace G15Backlight.Tests.Devices;
 public sealed class G15HidBacklightDeviceTests
 {
     [TestMethod]
-    public async Task ApplyAsync_PerZone_ExchangesFourColorsThenBrightness()
+    [DataRow(LightingMode.Uniform)]
+    [DataRow(LightingMode.PerZone)]
+    public async Task ApplyAsync_Disabled_OnlyDimsWithoutChangingColors(LightingMode mode)
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        await new G15HidBacklightDevice(gateway).ApplyAsync(
+            BacklightSettings.CreateDefault() with { IsEnabled = false, Mode = mode });
+        Assert.HasCount(1, gateway.Session.Requests);
+        CollectionAssert.AreEqual(new byte[] { 3, 0x26, 100, 0, 4, 0, 1, 2, 3 },
+            gateway.Session.Requests[0][..9]);
+    }
+
+    [TestMethod]
+    public async Task ApplyAsync_PerZone_PlaysCompleteUnsavedStaticSequenceThenBrightness()
     {
         var gateway = FakeHidGateway.WithOneEndpoint(featureReportLength: 34);
         var device = new G15HidBacklightDevice(gateway);
@@ -26,22 +39,29 @@ public sealed class G15HidBacklightDeviceTests
 
         await device.ApplyAsync(settings);
 
-        Assert.HasCount(5, gateway.Session.Requests);
+        Assert.HasCount(11, gateway.Session.Requests);
+        CollectionAssert.AreEqual(new byte[] { 3, 0x21, 0, 1, 255, 255 },
+            gateway.Session.Requests[0][..6]);
         var expectedColors = new[]
         {
-            new byte[] { 0x03, 0x27, 1, 2, 3, 0, 1, 0 },
-            new byte[] { 0x03, 0x27, 4, 5, 6, 0, 1, 1 },
-            new byte[] { 0x03, 0x27, 7, 8, 9, 0, 1, 2 },
-            new byte[] { 0x03, 0x27, 10, 11, 12, 0, 1, 3 }
+            new byte[] { 1, 2, 3 },
+            new byte[] { 4, 5, 6 },
+            new byte[] { 7, 8, 9 },
+            new byte[] { 10, 11, 12 }
         };
         for (var index = 0; index < expectedColors.Length; index++)
         {
             CollectionAssert.AreEqual(
                 expectedColors[index],
-                gateway.Session.Requests[index][..8]);
+                gateway.Session.Requests[2 + index * 2][7..10]);
+            CollectionAssert.AreEqual(new byte[] { 3, 0x23, 1, 0, 1, (byte)index },
+                gateway.Session.Requests[1 + index * 2][..6]);
+            Assert.AreEqual(0x24, gateway.Session.Requests[2 + index * 2][1]);
         }
 
-        Assert.AreEqual(0x26, gateway.Session.Requests[4][1]);
+        CollectionAssert.AreEqual(new byte[] { 3, 0x21, 0, 3, 0, 255 },
+            gateway.Session.Requests[9][..6]);
+        Assert.AreEqual(0x26, gateway.Session.Requests[10][1]);
     }
 
     [TestMethod]
@@ -144,7 +164,7 @@ public sealed class G15HidBacklightDeviceTests
 
         await device.ApplyAsync(BacklightSettings.CreateDefault());
 
-        Assert.HasCount(2, gateway.Session.Requests);
+        Assert.HasCount(5, gateway.Session.Requests);
     }
 
     [TestMethod]
@@ -173,7 +193,7 @@ public sealed class G15HidBacklightDeviceTests
             featureReportLength: 0,
             inputReportLength: 34,
             outputReportLength: 34);
-        gateway.Session.ResponsePolicy = HidResponsePolicy.OutputInputEchoOrMatchingCommand;
+        gateway.Session.ResponsePolicy = HidResponsePolicy.OutputInputAcknowledgement;
         gateway.Session.ResponseFactory = request =>
         {
             var response = new byte[33];
@@ -190,30 +210,62 @@ public sealed class G15HidBacklightDeviceTests
 
         await device.ApplyAsync(BacklightSettings.CreateDefault());
 
-        Assert.HasCount(2, gateway.Session.Requests);
+        Assert.HasCount(5, gateway.Session.Requests);
     }
 
     [TestMethod]
-    public async Task ApplyAsync_OutputInputSession_AcceptsExactEchoResponse()
+    public async Task ApplyAsync_OutputInputSession_RejectsExactEchoAndStopsSequence()
     {
         var gateway = FakeHidGateway.WithEndpoint(
             featureReportLength: 0,
             inputReportLength: 34,
             outputReportLength: 34);
-        gateway.Session.ResponsePolicy = HidResponsePolicy.OutputInputEchoOrMatchingCommand;
+        gateway.Session.ResponsePolicy = HidResponsePolicy.OutputInputAcknowledgement;
         gateway.Session.ResponseFactory = request => [.. request];
         var device = new G15HidBacklightDevice(gateway);
 
-        await device.ApplyAsync(BacklightSettings.CreateDefault());
+        var error = await Assert.ThrowsExactlyAsync<BacklightDeviceException>(
+            () => device.ApplyAsync(BacklightSettings.CreateDefault()));
 
+        Assert.AreEqual(DeviceErrorKind.InvalidResponse, error.Kind);
         Assert.HasCount(2, gateway.Session.Requests);
+    }
+
+    [TestMethod]
+    public async Task ApplyAsync_RejectsRuntimePlaybackFailureStatus()
+    {
+        var gateway = FakeHidGateway.WithEndpoint(
+            featureReportLength: 0,
+            inputReportLength: 34,
+            outputReportLength: 34);
+        gateway.Session.ResponsePolicy = HidResponsePolicy.OutputInputAcknowledgement;
+        gateway.Session.ResponseFactory = request =>
+        {
+            var response = new byte[33];
+            response[0] = 0x03;
+            response[1] = request[1];
+            if (request[1] == 0x21 && request[3] == 3)
+            {
+                response[4] = 0xFF;
+            }
+
+            return response;
+        };
+
+        var error = await Assert.ThrowsExactlyAsync<BacklightDeviceException>(() =>
+            new G15HidBacklightDevice(gateway).ApplyAsync(BacklightSettings.CreateDefault()));
+
+        Assert.AreEqual(DeviceErrorKind.InvalidResponse, error.Kind);
+        Assert.HasCount(4, gateway.Session.Requests);
+        Assert.AreEqual(0x21, gateway.Session.Requests[^1][1]);
+        Assert.AreEqual(3, gateway.Session.Requests[^1][3]);
     }
 
     [TestMethod]
     public async Task ApplyAsync_OutputInputSession_RejectsAcknowledgementForDifferentCommand()
     {
         var gateway = FakeHidGateway.WithOneEndpoint(34);
-        gateway.Session.ResponsePolicy = HidResponsePolicy.OutputInputEchoOrMatchingCommand;
+        gateway.Session.ResponsePolicy = HidResponsePolicy.OutputInputAcknowledgement;
         var exchangeCount = 0;
         gateway.Session.ResponseFactory = request =>
         {
@@ -233,10 +285,10 @@ public sealed class G15HidBacklightDeviceTests
     }
 
     [TestMethod]
-    public async Task ApplyAsync_WhenDimmingTransferFails_MapsTransferFailureAfterFourColors()
+    public async Task ApplyAsync_WhenDimmingTransferFails_MapsFailureAfterStaticSequence()
     {
         var gateway = FakeHidGateway.WithOneEndpoint(34);
-        gateway.Session.ThrowOnExchangeCall = 5;
+        gateway.Session.ThrowOnExchangeCall = 11;
         var device = new G15HidBacklightDevice(gateway);
         var settings = BacklightSettings.CreateDefault() with { Mode = LightingMode.PerZone };
 
@@ -244,8 +296,8 @@ public sealed class G15HidBacklightDeviceTests
             () => device.ApplyAsync(settings));
 
         Assert.AreEqual(DeviceErrorKind.TransferFailed, error.Kind);
-        Assert.HasCount(5, gateway.Session.Requests);
-        Assert.AreEqual(0x26, gateway.Session.Requests[4][1]);
+        Assert.HasCount(11, gateway.Session.Requests);
+        Assert.AreEqual(0x26, gateway.Session.Requests[10][1]);
     }
 
     private sealed class FakeHidGateway : IHidGateway

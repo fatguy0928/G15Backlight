@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using G15Backlight.Protocol;
 using HidSharp;
 
@@ -40,7 +41,7 @@ internal interface IHidReportTransport : IDisposable
 internal sealed class HidReportSession : IHidSession
 {
     private readonly IHidReportTransport _transport;
-    private readonly Action _waitBetweenSendAndReceive;
+    private readonly Action<TimeSpan> _waitBetweenSendAndReceive;
 
     public HidReportSession(
         IHidReportTransport transport,
@@ -48,21 +49,21 @@ internal sealed class HidReportSession : IHidSession
         : this(
             transport,
             responsePolicy,
-            static () => Thread.Sleep(TimeSpan.FromMilliseconds(60)))
+            static delay => Thread.Sleep(delay))
     {
     }
 
     internal HidReportSession(
         IHidReportTransport transport,
         Action waitBetweenSendAndReceive)
-        : this(transport, HidResponsePolicy.FeatureNonEcho, waitBetweenSendAndReceive)
+        : this(transport, HidResponsePolicy.FeatureNonEcho, _ => waitBetweenSendAndReceive())
     {
     }
 
     internal HidReportSession(
         IHidReportTransport transport,
         HidResponsePolicy responsePolicy,
-        Action waitBetweenSendAndReceive)
+        Action<TimeSpan> waitBetweenSendAndReceive)
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
         _waitBetweenSendAndReceive = waitBetweenSendAndReceive ??
@@ -94,8 +95,43 @@ internal sealed class HidReportSession : IHidSession
                 exception);
         }
 
-        _waitBetweenSendAndReceive();
+        var completionTimer = Stopwatch.StartNew();
+        var isFinishPlay = protocolPayload[1] == 0x21 && protocolPayload[3] == 3;
+        var isOutputInputRuntimeControl =
+            ResponsePolicy == HidResponsePolicy.OutputInputAcknowledgement &&
+            protocolPayload[1] == 0x21;
+        _waitBetweenSendAndReceive(isFinishPlay || isOutputInputRuntimeControl
+            ? TimeSpan.FromSeconds(1)
+            : TimeSpan.FromMilliseconds(60));
 
+        for (var echoReads = 0; ; echoReads++)
+        {
+            var response = ReceiveResponse();
+            if (ResponsePolicy != HidResponsePolicy.OutputInputAcknowledgement ||
+                isOutputInputRuntimeControl ||
+                !response.SequenceEqual(protocolPayload))
+            {
+                return response;
+            }
+
+            // Data commands echo while pending; runtime controls can keep echoing
+            // after completion and use the fixed delay above instead.
+            // Poll without resending, which could overwrite the pending buffer.
+            var remaining = TimeSpan.FromSeconds(3) - completionTimer.Elapsed;
+            if (remaining <= TimeSpan.Zero || echoReads >= 30)
+            {
+                throw new BacklightDeviceException(
+                    DeviceErrorKind.ReceiveFailed,
+                    "命令已发送，但控制器未在等待时间内确认完成；已停止后续操作，请勿连续重试。");
+            }
+
+            _waitBetweenSendAndReceive(remaining < TimeSpan.FromMilliseconds(100)
+                ? remaining : TimeSpan.FromMilliseconds(100));
+        }
+    }
+
+    private byte[] ReceiveResponse()
+    {
         var response = new byte[HidFeatureReportCodec.FeatureReportLength];
         response[0] = 0x00;
         try

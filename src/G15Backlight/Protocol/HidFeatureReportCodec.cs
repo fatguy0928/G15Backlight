@@ -55,9 +55,49 @@ public static class HidFeatureReportCodec
             return;
         }
 
+        if (protocolPayload[1] == 0x21)
+        {
+            var isRuntimeStart = protocolPayload[3] == 1 &&
+                protocolPayload[4] == 0xFF && protocolPayload[5] == 0xFF;
+            var isRuntimeFinishPlay = protocolPayload[3] == 3 &&
+                protocolPayload[4] == 0x00 && protocolPayload[5] == 0xFF;
+            if (protocolPayload[2] != 0 ||
+                (!isRuntimeStart && !isRuntimeFinishPlay))
+            {
+                throw new ArgumentException("Only the captured unsaved runtime control flow is allowed.", nameof(protocolPayload));
+            }
+
+            ValidateZeroPadding(protocolPayload, 6);
+            return;
+        }
+
+        if (protocolPayload[1] == 0x23)
+        {
+            if (protocolPayload[2] != 1)
+            {
+                throw new ArgumentException("Only a single static series is allowed.", nameof(protocolPayload));
+            }
+
+            ValidateZonesAndPadding(protocolPayload, countOffset: 3, zonesOffset: 5);
+            return;
+        }
+
+        if (protocolPayload[1] == 0x24)
+        {
+            if (protocolPayload[2] != 0 || protocolPayload[3] != 0x07 ||
+                protocolPayload[4] != 0xD0 || protocolPayload[5] != 0 ||
+                protocolPayload[6] != 0x64)
+            {
+                throw new ArgumentException("Only the captured static COLOR action is allowed.", nameof(protocolPayload));
+            }
+
+            ValidateZeroPadding(protocolPayload, 10);
+            return;
+        }
+
         if (protocolPayload[1] is not 0x26 and not 0x27)
         {
-            throw new ArgumentException("Only color and brightness commands are allowed.", nameof(protocolPayload));
+            throw new ArgumentException("Command is outside the static lighting whitelist.", nameof(protocolPayload));
         }
 
         if (protocolPayload[1] == 0x26)
@@ -102,7 +142,12 @@ public static class HidFeatureReportCodec
             seenZones[zone] = true;
         }
 
-        for (var index = zonesOffset + zoneCount; index < protocolPayload.Length; index++)
+        ValidateZeroPadding(protocolPayload, zonesOffset + zoneCount);
+    }
+
+    private static void ValidateZeroPadding(byte[] protocolPayload, int offset)
+    {
+        for (var index = offset; index < protocolPayload.Length; index++)
         {
             if (protocolPayload[index] != 0)
             {

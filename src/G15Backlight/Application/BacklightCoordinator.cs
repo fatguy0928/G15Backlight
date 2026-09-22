@@ -87,7 +87,10 @@ public sealed class BacklightCoordinator : IDisposable
             return new InitializationResult(
                 settings,
                 true,
-                CombineMessages(loadResult.Warning, "已恢复上次成功保存的背光设置。"));
+                CombineMessages(loadResult.Warning, "已恢复上次成功保存的背光设置。"))
+            {
+                HardwareApplied = true
+            };
         }
         catch (OperationCanceledException)
         {
@@ -130,28 +133,35 @@ public sealed class BacklightCoordinator : IDisposable
             return OperationResult.Failed("操作已取消。");
         }
 
+        var hardwareApplied = false;
         try
         {
             await _device.ApplyAsync(snapshot, cancellationToken);
+            hardwareApplied = true;
             await _settingsStore.SaveAsync(snapshot, cancellationToken);
             _lastSuccessfulSettings = CopySettings(snapshot);
             _hasLastSuccessfulSettings = true;
             _logger.Info("apply_succeeded");
-            return OperationResult.Successful("背光设置已应用并保存。");
+            return OperationResult.Successful("背光设置已应用并保存。", appliedEnabled: snapshot.IsEnabled);
         }
         catch (OperationCanceledException)
         {
-            return OperationResult.Failed("操作已取消。");
+            return hardwareApplied
+                ? OperationResult.Failed("背光已改变，但设置保存已取消。", appliedEnabled: snapshot.IsEnabled)
+                : OperationResult.Failed("操作已取消。");
         }
-        catch (BacklightDeviceException exception)
+        catch (BacklightDeviceException exception) when (!hardwareApplied)
         {
             _logger.Error($"apply_{exception.Kind.ToString().ToLowerInvariant()}", exception);
             return OperationResult.Failed(exception.Message);
         }
         catch (Exception exception)
         {
-            _logger.Error("settings_save_failed", exception);
-            return OperationResult.Failed("背光可能已经改变，但设置无法保存；请检查本地应用数据目录权限。");
+            _logger.Error(hardwareApplied ? "settings_save_failed" : "apply_failed", exception);
+            return hardwareApplied
+                ? OperationResult.Failed("背光已改变，但设置无法保存；请检查本地应用数据目录权限。",
+                    appliedEnabled: snapshot.IsEnabled)
+                : OperationResult.Failed("应用键盘背光失败，请查看日志后重试。");
         }
         finally
         {
@@ -210,11 +220,10 @@ public sealed class BacklightCoordinator : IDisposable
                 return OperationResult.Failed("没有可恢复的已保存设置。");
             }
 
-            await _device.ApplyAsync(
-                CopySettings(_lastSuccessfulSettings),
-                cancellationToken);
+            var snapshot = CopySettings(_lastSuccessfulSettings);
+            await _device.ApplyAsync(snapshot, cancellationToken);
             _logger.Info("resume_restore_succeeded");
-            return OperationResult.Successful("已恢复键盘背光。");
+            return OperationResult.Successful("已恢复键盘背光。", appliedEnabled: snapshot.IsEnabled);
         }
         catch (OperationCanceledException)
         {

@@ -1,4 +1,5 @@
 using G15Backlight.Application;
+using G15Backlight.Hotkeys;
 using G15Backlight.Models;
 using G15Backlight.Power;
 
@@ -8,6 +9,8 @@ public sealed partial class MainForm : Form
 {
     private readonly BacklightCoordinator _coordinator;
     private readonly IPowerResumeMonitor _powerResumeMonitor;
+    private readonly BacklightHotkeys _hotkeys = new();
+    private BacklightToggleState _toggleState = new(initialEnabled: null);
     private bool _applicationReady;
     private bool _closeRequested;
     private int _pendingOperationCount;
@@ -22,8 +25,43 @@ public sealed partial class MainForm : Form
             throw new ArgumentNullException(nameof(powerResumeMonitor));
 
         InitializeComponent();
+        _hotkeys.ToggleRequested += OnHotkeyToggleRequested;
         _powerResumeMonitor.Resumed += OnSystemResumed;
         RenderState(UiStateMapper.FromSettings(BacklightSettings.CreateDefault()));
+    }
+
+    protected override void OnHandleCreated(EventArgs eventArgs)
+    {
+        base.OnHandleCreated(eventArgs);
+        _hotkeys.Attach(Handle);
+        var fnStatus = _hotkeys.FnRegistered
+            ? "Fn 背光键监听已启用（需本机按键验证）"
+            : $"Fn 背光键注册失败（Windows 错误 {_hotkeys.FnRegistrationError}）";
+        var backupStatus = _hotkeys.BackupRegistered
+            ? "备用 Ctrl+Alt+F5 已启用：开关背光并保存当前设置。"
+            : $"备用 Ctrl+Alt+F5 注册失败（Windows 错误 {_hotkeys.BackupRegistrationError}）。";
+        _hotkeyStatusLabel.Text = $"{fnStatus}。\n{backupStatus}";
+        _hotkeyStatusLabel.ForeColor = _hotkeys.FnRegistered && _hotkeys.BackupRegistered
+            ? Color.DimGray : Color.DarkRed;
+    }
+
+    protected override void OnHandleDestroyed(EventArgs eventArgs)
+    {
+        _hotkeys.Detach();
+        base.OnHandleDestroyed(eventArgs);
+    }
+
+    protected override void WndProc(ref Message message)
+    {
+        if (_hotkeys.TryHandleMessage(message.Msg, message.WParam, message.LParam,
+            _applicationReady && !_closeRequested && !IsDisposed && !Disposing,
+            Volatile.Read(ref _pendingOperationCount) > 0))
+        {
+            message.Result = 0;
+            return;
+        }
+
+        base.WndProc(ref message);
     }
 
     protected override async void OnShown(EventArgs eventArgs)
@@ -38,6 +76,8 @@ public sealed partial class MainForm : Form
         try
         {
             var result = await _coordinator.InitializeAsync();
+            _toggleState = new BacklightToggleState(
+                result.HardwareApplied ? result.Settings.IsEnabled : null);
             RenderState(UiStateMapper.FromSettings(result.Settings));
             _deviceStatusLabel.Text = result.UserMessage;
             _deviceStatusLabel.ForeColor = result.DeviceReady ? Color.DarkGreen : Color.DarkRed;
@@ -76,6 +116,8 @@ public sealed partial class MainForm : Form
     {
         if (Interlocked.Exchange(ref _resourcesDisposed, 1) == 0)
         {
+            _hotkeys.ToggleRequested -= OnHotkeyToggleRequested;
+            _hotkeys.Dispose();
             _powerResumeMonitor.Resumed -= OnSystemResumed;
             _powerResumeMonitor.Dispose();
             _coordinator.Dispose();
@@ -86,16 +128,28 @@ public sealed partial class MainForm : Form
 
     private async void OnApplyClicked(object? sender, EventArgs eventArgs)
     {
+        await ApplyFromUiAsync(toggleEnabled: false);
+    }
+
+    private async void OnHotkeyToggleRequested(object? sender, EventArgs eventArgs)
+    {
+        await ApplyFromUiAsync(toggleEnabled: true);
+    }
+
+    private async Task ApplyFromUiAsync(bool toggleEnabled)
+    {
         BeginUiOperation();
         try
         {
-            var result = await _coordinator.ApplyAsync(UiStateMapper.ToSettings(ReadState()));
-            ShowOperationResult(result);
-            if (result.Success)
+            var settings = UiStateMapper.ToSettings(ReadState());
+            if (toggleEnabled)
             {
-                _deviceStatusLabel.Text = "键盘灯控制器通信正常。";
-                _deviceStatusLabel.ForeColor = Color.DarkGreen;
+                settings = _toggleState.CreateToggleSettings(settings);
             }
+
+            var result = await _coordinator.ApplyAsync(settings);
+            SynchronizeAppliedState(result);
+            ShowOperationResult(result);
         }
         catch (Exception)
         {
@@ -134,7 +188,9 @@ public sealed partial class MainForm : Form
         BeginUiOperation();
         try
         {
-            ShowOperationResult(await _coordinator.RestoreAfterResumeAsync());
+            var result = await _coordinator.RestoreAfterResumeAsync();
+            SynchronizeAppliedState(result);
+            ShowOperationResult(result);
         }
         finally
         {
@@ -204,6 +260,16 @@ public sealed partial class MainForm : Form
             {
                 BeginInvoke(new Action(Close));
             }
+        }
+    }
+
+    private void SynchronizeAppliedState(OperationResult result)
+    {
+        if (_toggleState.ObserveHardwareResult(result) is { } enabled)
+        {
+            _enabledCheckBox.Checked = enabled;
+            _deviceStatusLabel.Text = "键盘灯控制器通信正常。";
+            _deviceStatusLabel.ForeColor = Color.DarkGreen;
         }
     }
 

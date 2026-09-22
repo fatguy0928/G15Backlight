@@ -8,6 +8,44 @@ public static class AlienFxPacketEncoder
 
     private static readonly HashSet<byte> AllowedZones = [0, 1, 2, 3];
 
+    public static byte[] BuildBeginStatic() => BuildRuntimeControl(0x01, 0xFFFF);
+
+    public static byte[] BuildPlayStatic() => BuildRuntimeControl(0x03, 0x00FF);
+
+    private static byte[] BuildRuntimeControl(byte subcommand, ushort animationId)
+    {
+        var report = NewReport(0x21);
+        report[3] = subcommand;
+        // Captured AWCC runtime flow starts at FFFF and finishes/plays as 00FF.
+        // Neither identifier is a saved EEPROM/default animation slot.
+        report[4] = checked((byte)(animationId >> 8));
+        report[5] = checked((byte)(animationId & 0xFF));
+        return report;
+    }
+
+    public static byte[] BuildSelectZones(IReadOnlyList<byte> zones)
+    {
+        ValidateZones(zones);
+        var report = NewReport(0x23);
+        report[2] = 1;
+        WriteCount(report, 3, zones.Count);
+        CopyZones(report, 5, zones);
+        return report;
+    }
+
+    public static byte[] BuildStaticAction(RgbColor color)
+    {
+        var report = NewReport(0x24);
+        // Captured static COLOR action: mode 0, duration 2000, tempo 100.
+        report[3] = 0x07;
+        report[4] = 0xD0;
+        report[6] = 0x64;
+        report[7] = color.Red;
+        report[8] = color.Green;
+        report[9] = color.Blue;
+        return report;
+    }
+
     public static byte[] BuildSetColor(RgbColor color, IReadOnlyList<byte> zones)
     {
         ValidateZones(zones);

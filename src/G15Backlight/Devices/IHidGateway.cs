@@ -3,7 +3,7 @@ namespace G15Backlight.Devices;
 public enum HidResponsePolicy
 {
     FeatureNonEcho,
-    OutputInputEchoOrMatchingCommand
+    OutputInputAcknowledgement
 }
 
 public interface IHidSession : IDisposable

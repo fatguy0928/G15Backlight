@@ -2,7 +2,7 @@
 
 G15 Backlight 包含或参考了以下第三方项目。
 
-除 HidSharp 外，本项目不包含下列上游项目的源代码、目标代码或可执行文件。Dell-G-Series-Controller 和 OpenRGB 仅用于核对 Alienware ELC/HID 协议行为；本项目的 C# 实现经过重新组织并独立编写。
+除 HidSharp 外，本项目不包含下列上游项目的源代码、目标代码或可执行文件。Dell-G-Series-Controller、OpenRGB 和 T-Troll/alienfx-tools 仅用于核对 Alienware ELC/HID 协议行为及背光快捷键事件；本项目的 C# 实现经过重新组织并独立编写。
 
 ## HidSharp 2.6.4
 
@@ -22,9 +22,12 @@ HidSharp 是本程序的运行时依赖。框架依赖的单文件发布会把 N
 - 许可证：GNU General Public License v3（上游标注 `GPL-3.0`）
 - 源代码：https://github.com/cemkaya-mpi/Dell-G-Series-Controller
 - 协议参考：https://github.com/cemkaya-mpi/Dell-G-Series-Controller/blob/master/elc.py
+- 临时动画编号参考：https://github.com/cemkaya-mpi/Dell-G-Series-Controller/blob/73846904c4d8b84136856f2d5aa70729114adfaa/elc_constants.py
 - 许可证：https://github.com/cemkaya-mpi/Dell-G-Series-Controller/blob/master/LICENSE.md
 
 用途：作为 Alienware ELC 颜色、亮度、灯区和报告布局的协议参考。本项目未捆绑或复制该项目的源代码或二进制文件。
+
+开发版的临时动画开始编号 `0xFFFF`、结束编号 `0x00FF`，以及选择灯区 `0x23`、静态颜色动作 `0x24` 的顺序和固定参数，参考上述常量、[kmescher 的原始 AWCC 协议观察](https://github.com/trackmastersteve/alienfx/issues/41#issuecomment-465388185) 和 [作者发布的示例说明](https://github.com/trackmastersteve/alienfx/issues/41#issuecomment-473565491)。这些资料只作为协议事实来源；未复制、执行或捆绑附件源码。完整流程已在本机取得用户确认的整体绿色及随后四区颜色持续显示；其他操作仍按诊断记录分项验收。
 
 ## OpenRGB Alienware Controller
 
@@ -36,7 +39,21 @@ HidSharp 是本程序的运行时依赖。框架依赖的单文件发布会把 N
 - 头文件：https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/master/Controllers/AlienwareController/AlienwareController.h
 - 项目许可证：https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/master/LICENSE
 
-用途：作为 Dell G15 5511 平台 ID、四区顺序、34 字节报告缓冲区、Feature Report 兼容路径和命令时序的附加协议参考。本项目未捆绑或复制 OpenRGB 的源代码或二进制文件。
+用途：作为 Dell G15 5511 平台 ID、四区顺序、34 字节报告缓冲区、Feature Report 兼容路径，以及控制命令与数据命令不同响应规则的附加协议参考。本项目未捆绑或复制 OpenRGB 的源代码或二进制文件。
+
+## AlienFX Tools
+
+- 项目：`T-Troll/alienfx-tools`
+- 作者归属：T-Troll；上游许可证版权声明为 `Copyright (c) 2020 Rik Lain`
+- 许可证：MIT License（SPDX：`MIT`，以项目官方 `LICENSE` 为准）
+- 上游仓库：https://github.com/T-Troll/alienfx-tools
+- 参考版本：`52713b238066d1343a492018ded546ff751cfcd4`
+- 协议实现：https://github.com/T-Troll/alienfx-tools/blob/52713b238066d1343a492018ded546ff751cfcd4/AlienFX-SDK/AlienFX_SDK/AlienFX_SDK.cpp
+- 协议常量：https://github.com/T-Troll/alienfx-tools/blob/52713b238066d1343a492018ded546ff751cfcd4/AlienFX-SDK/AlienFX_SDK/alienfx-controls.h
+- 快捷键参考：https://github.com/T-Troll/alienfx-tools/blob/52713b238066d1343a492018ded546ff751cfcd4/alienfx-gui/alienfx-gui.cpp
+- 官方许可证：https://github.com/T-Troll/alienfx-tools/blob/52713b238066d1343a492018ded546ff751cfcd4/LICENSE
+
+用途：核对 API_V4 的 Output/Input 报告通道、临时运行状态、直接颜色命令，以及 Windows `F18` 背光快捷键事件。本项目当前应用流程使用原始协议资料中的 `0x23/0x24` 静态动作与 `0x00FF` 结束编号，不使用上游 clear → direct-color → finish `0xFFFF` 路径，不能表述为对上游实现的完整复现。本项目只采用接口和协议事实，没有复制或捆绑该项目的源代码或二进制文件。运行态清除操作和控制器重置 `0x28` 均未开放。本机临时按键诊断已收到 `F18` 和 `Ctrl+Alt+F5` 事件；这不代表所有 Dell 型号的 Fn 按键映射相同，也不代替窗口内灯光切换验收。
 
 ## 商标与认可
 
