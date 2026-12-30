@@ -2,7 +2,11 @@
 
 G15 Backlight 包含或参考了以下第三方项目。
 
-除 HidSharp 外，本项目不包含下列上游项目的源代码、目标代码或可执行文件。Dell-G-Series-Controller、OpenRGB 和 T-Troll/alienfx-tools 仅用于核对 Alienware ELC/HID 协议行为及背光快捷键事件；本项目的 C# 实现经过重新组织并独立编写。
+Dell-G-Series-Controller、OpenRGB 和 T-Troll/alienfx-tools 仅用于核对 Alienware ELC/HID 协议行为及背光快捷键事件。本项目的 C# 实现经过重新组织并独立编写。
+
+## Microsoft .NET 8 桌面运行时
+
+自包含的 Windows x64 发行版捆绑 Microsoft.NETCore.App 和 Microsoft.WindowsDesktop.App。本次 v1.0.1 使用 8.0.31。发行 ZIP 的 `licenses` 目录附有运行时包提供的许可证与第三方声明。对应项目见 [dotnet/runtime](https://github.com/dotnet/runtime)、[dotnet/winforms](https://github.com/dotnet/winforms) 和 [dotnet/wpf](https://github.com/dotnet/wpf)。
 
 ## HidSharp 2.6.4
 
@@ -14,7 +18,7 @@ G15 Backlight 包含或参考了以下第三方项目。
 - 源代码：https://github.com/IntergatedCircuits/HidSharp/tree/main-2.6
 - 许可证：https://github.com/IntergatedCircuits/HidSharp/blob/main-2.6/LICENSE.txt
 
-HidSharp 是本程序的运行时依赖。框架依赖的单文件发布会把 NuGet 提供的 HidSharp 程序集嵌入 `G15Backlight.exe`。本文件末尾附有 NuGet 包内 `LICENSE.txt` 的完整内容。
+HidSharp 是本程序的运行时依赖。单文件发布会把 NuGet 提供的 HidSharp 程序集嵌入 `G15Backlight.exe`。本文件末尾附有 NuGet 包内 `LICENSE.txt` 的完整内容。
 
 ## Dell-G-Series-Controller
 

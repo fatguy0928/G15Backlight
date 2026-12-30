@@ -4,7 +4,9 @@ G15 Backlight 是一款面向 Dell G15 5511 四区 RGB 键盘的轻量级 Window
 
 本项目是非官方社区软件，与 Dell、Alienware 或相关开源项目不存在隶属、认可或赞助关系。
 
-既有静态版的整体及四区颜色、`Fn+F5` 开关已由用户实物确认。2026-10-02 新候选版增加动态灯效、托盘、自启和实验性开机灯效保存；新灯效、托盘热键及断电保留须分别进行真机验收，不能以自动测试通过代替。旧发布包保留。
+**[下载 G15Backlight.exe（Windows x64）](https://github.com/fatguy0928/G15Backlight/releases/latest/download/G15Backlight.exe)** · [发行说明与完整压缩包](https://github.com/fatguy0928/G15Backlight/releases/latest)
+
+从 v1.0.1 起，直接双击下载的 EXE 即可运行，已内置 .NET 8 桌面运行时。首次启动会在当前用户的临时目录解压运行所需的本机库。升级时请先在托盘菜单选择“彻底退出”，再替换原路径下的 EXE，以便继续使用已有的登录自启设置。
 
 ## 支持范围
 
@@ -12,12 +14,10 @@ G15 Backlight 是一款面向 Dell G15 5511 四区 RGB 键盘的轻量级 Window
 - 灯光控制器：USB VID `187C`、PID `0550`；
 - 键盘类型：四区 RGB 键盘；
 - 操作系统：Windows 10 x64；
-- 运行环境：Microsoft .NET 8 Desktop Runtime x64；
+- 运行环境：单文件版自带 .NET 8 Desktop Runtime x64；
 - 权限：普通用户权限，不需要管理员权限。
 
 程序只接受唯一匹配的控制器，并验证已知的 34 字节报告布局。本机目标控制器报告为 `Feature=0 / Input=34 / Output=34`，程序会使用 Windows HID Output/Input 控制报告；如果同一控制器直接报告 `Feature=34`，则使用 Feature Report。其他长度组合会被拒绝。
-
-[下载 .NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)
 
 ## 安全边界
 
@@ -155,9 +155,8 @@ dotnet restore G15Backlight.sln --configfile NuGet.Config
 dotnet test G15Backlight.sln -c Release --no-restore
 dotnet build G15Backlight.sln -c Release --no-restore
 dotnet publish src\G15Backlight\G15Backlight.csproj `
-  -c Release -r win-x64 --self-contained false `
-  -p:PublishSingleFile=true `
-  -p:DebugType=None -p:DebugSymbols=false
+  -c Release -r win-x64 --self-contained true `
+  -p:PublishProfile=PortableWinX64 -o artifacts/portable-win-x64
 ```
 
 自动测试使用模拟设备，不访问真实硬件。真机写入验证必须逐步进行，出现异常灯区、闪烁或设备断开时立即停止。
