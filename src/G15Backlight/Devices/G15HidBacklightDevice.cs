@@ -3,7 +3,7 @@ using G15Backlight.Protocol;
 
 namespace G15Backlight.Devices;
 
-public sealed class G15HidBacklightDevice : IBacklightDevice
+public sealed class G15HidBacklightDevice : IBacklightDevice, IStartupProfileDevice, IBacklightBrightnessDevice
 {
     public const int VendorId = 0x187C;
     public const int ProductId = 0x0550;
@@ -35,7 +35,26 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
         return Task.Run(() => Apply(snapshot, cancellationToken), cancellationToken);
     }
 
-    private void Apply(BacklightSettings settings, CancellationToken cancellationToken)
+    public Task SaveStartupAsync(BacklightSettings settings, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.Effect == LightingEffect.Reactive)
+            throw new ArgumentException("Reactive lighting requires Windows.", nameof(settings));
+        if (!settings.IsValid()) throw new ArgumentException("Invalid settings.", nameof(settings));
+        var snapshot = settings with { ZoneColors = [.. settings.ZoneColors] };
+        return Task.Run(() => Apply(snapshot, cancellationToken, saveStartup: true), cancellationToken);
+    }
+
+    public Task SetBrightnessAsync(int brightnessPercent, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(brightnessPercent, 0);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(brightnessPercent, 100);
+        var settings = BacklightSettings.CreateDefault() with { BrightnessPercent = brightnessPercent };
+        return Task.Run(() => Apply(settings, cancellationToken, brightnessOnly: true), cancellationToken);
+    }
+
+    private void Apply(BacklightSettings settings, CancellationToken cancellationToken, bool saveStartup = false,
+        bool brightnessOnly = false)
     {
         var resolution = ResolveEndpoint();
         if (!resolution.Result.IsReady || resolution.Endpoint is null)
@@ -45,7 +64,9 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
                 resolution.Result.UserMessage);
         }
 
-        var reports = BuildReports(settings);
+        var reports = brightnessOnly
+            ? [AlienFxPacketEncoder.BuildBrightness(settings.BrightnessPercent, AllZones)]
+            : saveStartup ? BuildStartupReports(settings) : BuildReports(settings);
 
         IHidSession session;
         try
@@ -79,7 +100,7 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
                 byte[] response;
                 try
                 {
-                    response = session.Exchange(report);
+                    response = saveStartup ? session.ExchangeStartupProfile(report) : session.Exchange(report);
                 }
                 catch (BacklightDeviceException)
                 {
@@ -104,6 +125,8 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
                 var isRuntimeFinishPlay = report[1] == 0x21 && report[3] == 3;
                 var isValidResponse = response.Length == AlienFxPacketEncoder.ReportLength &&
                     response[0] == 0x03 &&
+                    // FINISH_SAVE is a control response: its status is byte 6, not echo inequality.
+                    (report[1] != 0x21 || report[3] != 2 || response[6] == 0) &&
                     (!isRuntimeFinishPlay || response[4] == 0) &&
                     (session.ResponsePolicy switch
                     {
@@ -167,23 +190,24 @@ public sealed class G15HidBacklightDevice : IBacklightDevice
         {
             AlienFxPacketEncoder.BuildBeginStatic()
         };
-        if (settings.Mode == LightingMode.Uniform)
-        {
-            reports.Add(AlienFxPacketEncoder.BuildSelectZones(AllZones));
-            reports.Add(AlienFxPacketEncoder.BuildStaticAction(settings.UniformColor));
-        }
-        else
-        {
-            for (byte zone = 0; zone < settings.ZoneColors.Length; zone++)
-            {
-                reports.Add(AlienFxPacketEncoder.BuildSelectZones([zone]));
-                reports.Add(AlienFxPacketEncoder.BuildStaticAction(settings.ZoneColors[zone]));
-            }
-        }
+        reports.AddRange(LightingSequence.Build(settings));
 
         reports.Add(AlienFxPacketEncoder.BuildPlayStatic());
-        var brightness = settings.IsEnabled ? settings.BrightnessPercent : 0;
+        var brightness = settings.Effect == LightingEffect.Reactive ? 0 : settings.BrightnessPercent;
         reports.Add(AlienFxPacketEncoder.BuildBrightness(brightness, AllZones));
+        return reports;
+    }
+
+    private static List<byte[]> BuildStartupReports(BacklightSettings settings)
+    {
+        // Brightness is not known to persist independently. Bake it into saved RGB values.
+        var percent = settings.IsEnabled ? settings.BrightnessPercent : 0;
+        var reports = new List<byte[]> { AlienFxPacketEncoder.BuildSavedProfileControl(4),
+            AlienFxPacketEncoder.BuildSavedProfileControl(1) };
+        reports.AddRange(LightingSequence.Build(settings, percent));
+        reports.Add(AlienFxPacketEncoder.BuildSavedProfileControl(2));
+        reports.Add(AlienFxPacketEncoder.BuildSavedProfileControl(6));
+        reports.Add(AlienFxPacketEncoder.BuildSavedProfileControl(7));
         return reports;
     }
 }

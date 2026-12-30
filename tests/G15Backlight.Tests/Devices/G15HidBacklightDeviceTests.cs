@@ -7,6 +7,108 @@ namespace G15Backlight.Tests.Devices;
 public sealed class G15HidBacklightDeviceTests
 {
     [TestMethod]
+    [DataRow(0, 100)]
+    [DataRow(67, 33)]
+    [DataRow(100, 0)]
+    public async Task FastBrightness_OnlySendsOneDimmingReport(int brightness, int dimming)
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        await new G15HidBacklightDevice(gateway).SetBrightnessAsync(brightness);
+        Assert.HasCount(1, gateway.Session.Requests);
+        CollectionAssert.AreEqual(new byte[] { 3, 0x26, (byte)dimming, 0, 4, 0, 1, 2, 3 },
+            gateway.Session.Requests[0][..9]);
+    }
+
+    [TestMethod]
+    [DataRow(-1)]
+    [DataRow(101)]
+    public async Task FastBrightness_InvalidLevelCannotReachHardware(int brightness)
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() =>
+            new G15HidBacklightDevice(gateway).SetBrightnessAsync(brightness));
+        Assert.HasCount(0, gateway.Session.Requests);
+        Assert.AreEqual(0, gateway.EnumerateCount);
+    }
+
+    [TestMethod]
+    public async Task Breathing_EmitsTwoMorphActionsAndNeverWritesASavedSlot()
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        await new G15HidBacklightDevice(gateway).ApplyAsync(BacklightSettings.CreateDefault() with
+        { Effect = LightingEffect.Breathing, EffectSpeed = 3, UniformColor = new(255, 0, 0) });
+        var action = gateway.Session.Requests.Single(r => r[1] == 0x24);
+        CollectionAssert.AreEqual(new byte[] { 3, 36, 2, 3, 232, 0, 100, 255, 0, 0,
+            2, 3, 232, 0, 100, 0, 0, 0 }, action[..18]);
+        Assert.HasCount(5, gateway.Session.Requests);
+        Assert.IsFalse(gateway.Session.Requests.Any(r => r[1] == 0x21 && r[5] == 0x61));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Chase_AllZonesHaveEqualLengthAndExactlyOneLitPhase(bool reverse)
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        await new G15HidBacklightDevice(gateway).ApplyAsync(BacklightSettings.CreateDefault() with
+        { Effect = LightingEffect.Chase, ReverseDirection = reverse, UniformColor = new(255, 0, 0) });
+        Assert.HasCount(15, gateway.Session.Requests);
+        for (var zone = 0; zone < 4; zone++)
+        {
+            var first = gateway.Session.Requests[2 + zone * 3];
+            var last = gateway.Session.Requests[3 + zone * 3];
+            byte[] reds = [first[7], first[15], first[23], last[7]];
+            Assert.AreEqual(1, reds.Count(red => red != 0));
+            Assert.AreEqual(255, reds[reverse ? 3 - zone : zone]);
+        }
+    }
+
+    [TestMethod]
+    public async Task SaveStartup_UsesOnlySlot61AndSetsDefaultsAfterSaving()
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        await new G15HidBacklightDevice(gateway).SaveStartupAsync(BacklightSettings.CreateDefault());
+        var commands = gateway.Session.Requests.Where(r => r[1] == 0x21).ToArray();
+        CollectionAssert.AreEqual(new byte[] { 4, 1, 2, 6, 7 }, commands.Select(r => r[3]).ToArray());
+        Assert.IsTrue(commands.All(r => r[4] == 0 && r[5] == 0x61));
+    }
+
+    [TestMethod]
+    public async Task SaveStartup_StableControlEchoWithZeroSaveStatusCanSetPointers()
+    {
+        var gateway = FakeHidGateway.WithEndpoint(0, 34, 34);
+        gateway.Session.ResponsePolicy = HidResponsePolicy.OutputInputAcknowledgement;
+        gateway.Session.ResponseFactory = request =>
+        {
+            if (request[1] == 0x21) return (byte[])request.Clone();
+            var response = new byte[33];
+            response[0] = 3;
+            response[1] = request[1];
+            return response;
+        };
+        await new G15HidBacklightDevice(gateway).SaveStartupAsync(BacklightSettings.CreateDefault());
+        CollectionAssert.AreEqual(new byte[] { 4, 1, 2, 6, 7 }, gateway.Session.Requests
+            .Where(r => r[1] == 0x21).Select(r => r[3]).ToArray());
+    }
+
+    [TestMethod]
+    public async Task SaveStartup_SaveFailureDoesNotChangeDefaultOrStartupPointers()
+    {
+        var gateway = FakeHidGateway.WithOneEndpoint(34);
+        gateway.Session.ResponseFactory = request =>
+        {
+            var response = new byte[33];
+            response[0] = 3;
+            response[1] = request[1];
+            if (request[1] == 0x21 && request[3] == 2) response[6] = 1;
+            return response;
+        };
+        await Assert.ThrowsExactlyAsync<BacklightDeviceException>(() =>
+            new G15HidBacklightDevice(gateway).SaveStartupAsync(BacklightSettings.CreateDefault()));
+        Assert.IsFalse(gateway.Session.Requests.Any(r => r[1] == 0x21 && r[3] is 6 or 7));
+    }
+
+    [TestMethod]
     [DataRow(LightingMode.Uniform)]
     [DataRow(LightingMode.PerZone)]
     public async Task ApplyAsync_Disabled_OnlyDimsWithoutChangingColors(LightingMode mode)
@@ -353,6 +455,8 @@ public sealed class G15HidBacklightDeviceTests
 
     private sealed class FakeHidSession : IHidSession
     {
+        public byte[] ExchangeStartupProfile(byte[] protocolPayload) => Exchange(protocolPayload);
+
         private int _exchangeCallCount;
 
         public List<byte[]> Requests { get; } = [];

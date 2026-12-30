@@ -24,7 +24,12 @@ public sealed record BacklightSettings
 
     public static BacklightSettings CreateDefault() => new();
 
+    public LightingEffect Effect { get; init; } = LightingEffect.Static;
+    public int EffectSpeed { get; init; } = 3;
+    public bool ReverseDirection { get; init; }
+
     public bool IsValid() =>
+        Enum.IsDefined(Effect) && EffectSpeed is >= 1 and <= 5 &&
         Version == CurrentVersion &&
         Enum.IsDefined(Mode) &&
         ZoneColors is { Length: 4 } &&

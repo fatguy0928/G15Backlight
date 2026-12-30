@@ -12,6 +12,35 @@ public static class AlienFxPacketEncoder
 
     public static byte[] BuildPlayStatic() => BuildRuntimeControl(0x03, 0x00FF);
 
+    // The single EEPROM slot used by OpenRGB for this controller family.
+    // Never called by ordinary Apply, startup restore, resume or hotkeys.
+    public static byte[] BuildSavedProfileControl(byte subcommand)
+    {
+        if (subcommand is not (1 or 2 or 4 or 6 or 7))
+            throw new ArgumentOutOfRangeException(nameof(subcommand));
+        return BuildRuntimeControl(subcommand, 0x0061);
+    }
+
+    public static byte[] BuildMorphActions(IReadOnlyList<RgbColor> colors, ushort duration)
+    {
+        ArgumentNullException.ThrowIfNull(colors);
+        if (colors.Count is < 1 or > 3 || duration is < 500 or > 2500)
+            throw new ArgumentException("Expected 1-3 actions with duration 500-2500 ms.");
+        var report = NewReport(0x24);
+        for (var i = 0; i < colors.Count; i++)
+        {
+            var offset = 2 + i * 8;
+            report[offset] = 2;
+            report[offset + 1] = (byte)(duration >> 8);
+            report[offset + 2] = (byte)(duration & 255);
+            report[offset + 4] = 100;
+            report[offset + 5] = colors[i].Red;
+            report[offset + 6] = colors[i].Green;
+            report[offset + 7] = colors[i].Blue;
+        }
+        return report;
+    }
+
     private static byte[] BuildRuntimeControl(byte subcommand, ushort animationId)
     {
         var report = NewReport(0x21);

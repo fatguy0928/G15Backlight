@@ -4,10 +4,10 @@ public static class HidFeatureReportCodec
 {
     public const int FeatureReportLength = AlienFxPacketEncoder.ReportLength + 1;
 
-    public static byte[] Wrap(byte[] protocolPayload)
+    public static byte[] Wrap(byte[] protocolPayload, bool allowStartupProfile = false)
     {
         ArgumentNullException.ThrowIfNull(protocolPayload);
-        ValidateProtocolPayload(protocolPayload, requireWhitelistedCommand: true);
+        ValidateProtocolPayload(protocolPayload, requireWhitelistedCommand: true, allowStartupProfile);
 
         var featureReport = new byte[FeatureReportLength];
         featureReport[0] = 0x00;
@@ -36,7 +36,8 @@ public static class HidFeatureReportCodec
 
     private static void ValidateProtocolPayload(
         byte[] protocolPayload,
-        bool requireWhitelistedCommand)
+        bool requireWhitelistedCommand,
+        bool allowStartupProfile = false)
     {
         if (protocolPayload.Length != AlienFxPacketEncoder.ReportLength)
         {
@@ -61,10 +62,12 @@ public static class HidFeatureReportCodec
                 protocolPayload[4] == 0xFF && protocolPayload[5] == 0xFF;
             var isRuntimeFinishPlay = protocolPayload[3] == 3 &&
                 protocolPayload[4] == 0x00 && protocolPayload[5] == 0xFF;
+            var isSavedProfile = allowStartupProfile && protocolPayload[4] == 0 && protocolPayload[5] == 0x61 &&
+                protocolPayload[3] is 1 or 2 or 4 or 6 or 7;
             if (protocolPayload[2] != 0 ||
-                (!isRuntimeStart && !isRuntimeFinishPlay))
+                (!isRuntimeStart && !isRuntimeFinishPlay && !isSavedProfile))
             {
-                throw new ArgumentException("Only the captured unsaved runtime control flow is allowed.", nameof(protocolPayload));
+                throw new ArgumentException("Only runtime control or the dedicated startup slot is allowed.", nameof(protocolPayload));
             }
 
             ValidateZeroPadding(protocolPayload, 6);
@@ -84,14 +87,22 @@ public static class HidFeatureReportCodec
 
         if (protocolPayload[1] == 0x24)
         {
-            if (protocolPayload[2] != 0 || protocolPayload[3] != 0x07 ||
-                protocolPayload[4] != 0xD0 || protocolPayload[5] != 0 ||
-                protocolPayload[6] != 0x64)
+            var count = 0;
+            for (var offset = 2; offset < 26; offset += 8)
             {
-                throw new ArgumentException("Only the captured static COLOR action is allowed.", nameof(protocolPayload));
+                if (protocolPayload.AsSpan(offset, 8).SequenceEqual(new byte[8]))
+                {
+                    ValidateZeroPadding(protocolPayload, offset);
+                    break;
+                }
+                var duration = (protocolPayload[offset + 1] << 8) | protocolPayload[offset + 2];
+                if (protocolPayload[offset] is not (0 or 2) || duration is < 500 or > 2500 ||
+                    protocolPayload[offset + 3] != 0 || protocolPayload[offset + 4] != 100)
+                    throw new ArgumentException("Only bounded COLOR/MORPH actions are allowed.", nameof(protocolPayload));
+                count++;
             }
-
-            ValidateZeroPadding(protocolPayload, 10);
+            if (count == 0) throw new ArgumentException("At least one action is required.", nameof(protocolPayload));
+            ValidateZeroPadding(protocolPayload, 26);
             return;
         }
 

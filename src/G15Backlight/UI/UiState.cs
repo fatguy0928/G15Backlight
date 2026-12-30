@@ -7,4 +7,7 @@ public sealed record UiState(
     LightingMode Mode,
     RgbColor UniformColor,
     RgbColor[] ZoneColors,
-    int BrightnessPercent);
+    int BrightnessPercent,
+    LightingEffect Effect = LightingEffect.Static,
+    int EffectSpeed = 3,
+    bool ReverseDirection = false);

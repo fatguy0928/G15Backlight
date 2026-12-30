@@ -8,6 +8,40 @@ namespace G15Backlight.Tests.Persistence;
 public sealed class JsonSettingsStoreTests
 {
     [TestMethod]
+    public async Task Effects_SurviveDiskRoundTripAndUiMapping()
+    {
+        using var directory = TemporaryDirectory.Create();
+        var store = new JsonSettingsStore(Path.Combine(directory.Path, "settings.json"));
+        var original = BacklightSettings.CreateDefault() with
+        { Effect = LightingEffect.Chase, EffectSpeed = 5, ReverseDirection = true };
+        await store.SaveAsync(G15Backlight.UI.UiStateMapper.ToSettings(
+            G15Backlight.UI.UiStateMapper.FromSettings(original)));
+        var loaded = await store.LoadAsync();
+        Assert.AreEqual(LightingEffect.Chase, loaded.Settings.Effect);
+        Assert.AreEqual(5, loaded.Settings.EffectSpeed);
+        Assert.IsTrue(loaded.Settings.ReverseDirection);
+    }
+
+    [TestMethod]
+    public async Task OldSettings_KeepColorAndLoadAsStatic()
+    {
+        using var directory = TemporaryDirectory.Create();
+        var path = Path.Combine(directory.Path, "settings.json");
+        await File.WriteAllTextAsync(path, """
+            {"Version":1,"IsEnabled":true,"Mode":0,
+            "UniformColor":{"Red":12,"Green":34,"Blue":56},
+            "ZoneColors":[{"Red":0,"Green":0,"Blue":0},{"Red":0,"Green":0,"Blue":0},
+            {"Red":0,"Green":0,"Blue":0},{"Red":0,"Green":0,"Blue":0}],"BrightnessPercent":67}
+            """);
+        var loaded = await new JsonSettingsStore(path).LoadAsync();
+        Assert.IsTrue(loaded.HasPersistedSettings);
+        Assert.AreEqual(new RgbColor(12, 34, 56), loaded.Settings.UniformColor);
+        Assert.AreEqual(67, loaded.Settings.BrightnessPercent);
+        Assert.AreEqual(LightingEffect.Static, loaded.Settings.Effect);
+        Assert.AreEqual(3, loaded.Settings.EffectSpeed);
+    }
+
+    [TestMethod]
     public async Task LoadAsync_MissingFile_ReturnsDefaultsWithoutPersistedFlag()
     {
         using var directory = TemporaryDirectory.Create();

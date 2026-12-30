@@ -6,9 +6,11 @@
     <PlatformTarget>x64</PlatformTarget>
     <RootNamespace>G15Backlight</RootNamespace>
     <AssemblyName>G15Backlight</AssemblyName>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Assets\AppIcon.ico" LogicalName="G15Backlight.Assets.AppIcon.ico" />
     <PackageReference Include="HidSharp" Version="2.6.4" />
   </ItemGroup>
 </Project>

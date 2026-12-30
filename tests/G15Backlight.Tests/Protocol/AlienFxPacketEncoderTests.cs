@@ -7,6 +7,38 @@ namespace G15Backlight.Tests.Protocol;
 public sealed class AlienFxPacketEncoderTests
 {
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(4)]
+    [DataRow(6)]
+    [DataRow(7)]
+    public void StartupWrite_RequiresExplicitOptInAndRejectsEveryOtherSlot(int subcommand)
+    {
+        var payload = AlienFxPacketEncoder.BuildSavedProfileControl((byte)subcommand);
+        Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(payload));
+        Assert.AreEqual(34, HidFeatureReportCodec.Wrap(payload, allowStartupProfile: true).Length);
+        payload[5] = 0x62;
+        Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(payload, allowStartupProfile: true));
+    }
+
+    [TestMethod]
+    public void MorphActions_RejectInvalidDurationModeHolesAndPadding()
+    {
+        Assert.ThrowsExactly<ArgumentException>(() => AlienFxPacketEncoder.BuildMorphActions([default], 0));
+        Assert.ThrowsExactly<ArgumentException>(() => AlienFxPacketEncoder.BuildMorphActions([], 1000));
+        var valid = AlienFxPacketEncoder.BuildMorphActions([new(1, 2, 3), default, new(4, 5, 6)], 750);
+        Assert.AreEqual(34, HidFeatureReportCodec.Wrap(valid).Length);
+        foreach (var index in new[] { 2, 5, 6, 26, 32 })
+        {
+            var invalid = (byte[])valid.Clone();
+            invalid[index] = 255;
+            Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(invalid));
+        }
+        Array.Clear(valid, 10, 8);
+        Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(valid));
+    }
+
+    [TestMethod]
     public void StartRuntime_OnlyAllowsTheUnsavedSlot()
     {
         var packet = AlienFxPacketEncoder.BuildBeginStatic();
@@ -92,7 +124,7 @@ public sealed class AlienFxPacketEncoderTests
         Assert.AreEqual(34, HidFeatureReportCodec.Wrap(select).Length);
         Assert.AreEqual(34, HidFeatureReportCodec.Wrap(action).Length);
         select[5] = 4;
-        action[2] = 2;
+        action[2] = 3;
         Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(select));
         Assert.ThrowsExactly<ArgumentException>(() => HidFeatureReportCodec.Wrap(action));
     }

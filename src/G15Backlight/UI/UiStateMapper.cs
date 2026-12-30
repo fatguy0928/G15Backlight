@@ -7,7 +7,7 @@ public static class UiStateMapper
     public static BacklightSettings ToSettings(UiState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (!Enum.IsDefined(state.Mode))
+        if (!Enum.IsDefined(state.Mode) || !Enum.IsDefined(state.Effect) || state.EffectSpeed is < 1 or > 5)
         {
             throw new ArgumentException("Unknown lighting mode.", nameof(state));
         }
@@ -31,7 +31,10 @@ public static class UiStateMapper
             Mode = state.Mode,
             UniformColor = state.UniformColor,
             ZoneColors = [.. state.ZoneColors],
-            BrightnessPercent = state.BrightnessPercent
+            BrightnessPercent = state.BrightnessPercent,
+            Effect = state.Effect,
+            EffectSpeed = state.EffectSpeed,
+            ReverseDirection = state.ReverseDirection
         };
     }
 
@@ -48,6 +51,6 @@ public static class UiStateMapper
             settings.Mode,
             settings.UniformColor,
             [.. settings.ZoneColors],
-            settings.BrightnessPercent);
+            settings.BrightnessPercent, settings.Effect, settings.EffectSpeed, settings.ReverseDirection);
     }
 }

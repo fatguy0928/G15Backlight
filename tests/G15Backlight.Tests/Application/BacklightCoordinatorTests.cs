@@ -10,6 +10,171 @@ namespace G15Backlight.Tests.Application;
 public sealed class BacklightCoordinatorTests
 {
     [TestMethod]
+    [DataRow(LightingEffect.Static)]
+    [DataRow(LightingEffect.Breathing)]
+    [DataRow(LightingEffect.Chase)]
+    public async Task ToggleOn_UnchangedProgramRestoresBrightnessWithoutRebuilding(LightingEffect effect)
+    {
+        using var fixture = CoordinatorFixture.FirstLaunch();
+        var settings = BacklightSettings.CreateDefault() with { Effect = effect };
+        await fixture.Coordinator.ApplyAsync(settings);
+        await fixture.Coordinator.ApplyAsync(settings with { IsEnabled = false }, preferBrightnessOnly: true);
+        fixture.Device.ResetCounts();
+        var result = await fixture.Coordinator.ApplyAsync(settings with { BrightnessPercent = 67 }, preferBrightnessOnly: true);
+        Assert.IsTrue(result.Success);
+        Assert.IsTrue(result.AppliedEnabled);
+        Assert.AreEqual(0, fixture.Device.ApplyCount);
+        CollectionAssert.AreEqual(new[] { 67 }, fixture.Device.BrightnessRequests);
+        Assert.AreEqual(67, fixture.Store.SavedSettings!.BrightnessPercent);
+    }
+
+    [TestMethod]
+    public async Task ToggleOn_UnknownProgramUsesFullApply()
+    {
+        using var fixture = CoordinatorFixture.FirstLaunch();
+        await fixture.Coordinator.ApplyAsync(BacklightSettings.CreateDefault(), preferBrightnessOnly: true);
+        Assert.AreEqual(1, fixture.Device.ApplyCount);
+        Assert.HasCount(0, fixture.Device.BrightnessRequests);
+    }
+
+    [TestMethod]
+    [DataRow("color")]
+    [DataRow("zone")]
+    [DataRow("effect")]
+    [DataRow("speed")]
+    [DataRow("direction")]
+    public async Task ToggleOn_ChangedProgramMustBeRebuilt(string change)
+    {
+        using var fixture = CoordinatorFixture.FirstLaunch();
+        var settings = BacklightSettings.CreateDefault() with { Mode = LightingMode.PerZone };
+        await fixture.Coordinator.ApplyAsync(settings);
+        var changed = change switch
+        {
+            "color" => settings with { Mode = LightingMode.Uniform, UniformColor = new(255, 0, 0) },
+            "zone" => settings with { ZoneColors = [new(255, 0, 0), default, default, default] },
+            "effect" => settings with { Effect = LightingEffect.Breathing },
+            "speed" => settings with { EffectSpeed = 5 },
+            _ => settings with { ReverseDirection = true }
+        };
+        await fixture.Coordinator.ApplyAsync(changed with { IsEnabled = false }, preferBrightnessOnly: true);
+        fixture.Device.ResetCounts();
+        await fixture.Coordinator.ApplyAsync(changed, preferBrightnessOnly: true);
+        Assert.AreEqual(1, fixture.Device.ApplyCount);
+        Assert.HasCount(0, fixture.Device.BrightnessRequests);
+    }
+
+    [TestMethod]
+    public async Task ResumeWhileOff_InvalidatesTheOldProgramBeforeNextOn()
+    {
+        using var fixture = CoordinatorFixture.FirstLaunch();
+        var settings = BacklightSettings.CreateDefault();
+        await fixture.Coordinator.ApplyAsync(settings);
+        await fixture.Coordinator.ApplyAsync(settings with { IsEnabled = false });
+        fixture.Delay.Release();
+        await fixture.Coordinator.RestoreAfterResumeAsync();
+        fixture.Device.ResetCounts();
+        await fixture.Coordinator.ApplyAsync(settings, preferBrightnessOnly: true);
+        Assert.AreEqual(1, fixture.Device.ApplyCount);
+        Assert.HasCount(0, fixture.Device.BrightnessRequests);
+    }
+
+    [TestMethod]
+    public async Task FastBrightnessFailure_DoesNotRetryAndForcesNextOnToRebuild()
+    {
+        using var fixture = CoordinatorFixture.WithPersistedSettings();
+        await fixture.Coordinator.InitializeAsync();
+        fixture.Device.FailureKind = DeviceErrorKind.TransferFailed;
+        var failed = await fixture.Coordinator.ApplyAsync(BacklightSettings.CreateDefault(), preferBrightnessOnly: true);
+        Assert.IsFalse(failed.Success);
+        Assert.AreEqual(0, fixture.Store.SaveCount);
+        Assert.HasCount(1, fixture.Device.BrightnessRequests);
+        fixture.Device.FailureKind = null;
+        fixture.Device.ResetCounts();
+        await fixture.Coordinator.ApplyAsync(BacklightSettings.CreateDefault(), preferBrightnessOnly: true);
+        Assert.AreEqual(1, fixture.Device.ApplyCount);
+    }
+
+    [TestMethod]
+    public async Task ManualApply_RebuildsEvenWhenProgramMatches()
+    {
+        using var fixture = CoordinatorFixture.WithPersistedSettings();
+        await fixture.Coordinator.InitializeAsync();
+        fixture.Device.ResetCounts();
+        await fixture.Coordinator.ApplyAsync(BacklightSettings.CreateDefault());
+        Assert.AreEqual(1, fixture.Device.ApplyCount);
+        Assert.HasCount(0, fixture.Device.BrightnessRequests);
+    }
+
+    [TestMethod]
+    public async Task ResumePending_DoesNotUseFastOnDuringControllerRecovery()
+    {
+        using var fixture = CoordinatorFixture.WithPersistedSettings();
+        await fixture.Coordinator.InitializeAsync();
+        fixture.Device.ResetCounts();
+        var resume = fixture.Coordinator.RestoreAfterResumeAsync();
+        await fixture.Coordinator.ApplyAsync(BacklightSettings.CreateDefault(), preferBrightnessOnly: true);
+        Assert.AreEqual(1, fixture.Device.ApplyCount);
+        Assert.HasCount(0, fixture.Device.BrightnessRequests);
+        fixture.Delay.Release();
+        await resume;
+    }
+
+    [TestMethod]
+    public async Task SaveFailure_KeepsKnownHardwareProgramForFastToggle()
+    {
+        using var fixture = CoordinatorFixture.FirstLaunch();
+        fixture.Store.SaveException = new IOException("Simulated save failure");
+        var settings = BacklightSettings.CreateDefault() with { UniformColor = new(255, 0, 0) };
+        await fixture.Coordinator.ApplyAsync(settings);
+        fixture.Store.SaveException = null;
+        fixture.Device.ResetCounts();
+        await fixture.Coordinator.ApplyAsync(settings, preferBrightnessOnly: true);
+        Assert.AreEqual(0, fixture.Device.ApplyCount);
+        CollectionAssert.AreEqual(new[] { 30 }, fixture.Device.BrightnessRequests);
+    }
+
+    [TestMethod]
+    public async Task OrdinaryStartupApplyAndResume_NeverWriteStartupProfile()
+    {
+        using var fixture = CoordinatorFixture.WithPersistedSettings();
+        await fixture.Coordinator.InitializeAsync();
+        await fixture.Coordinator.ApplyAsync(BacklightSettings.CreateDefault() with { Effect = LightingEffect.Chase });
+        fixture.Delay.Release();
+        await fixture.Coordinator.RestoreAfterResumeAsync();
+        Assert.AreEqual(0, fixture.Device.ProfileWriteCount);
+    }
+
+    [TestMethod]
+    public async Task SaveStartup_SynchronizesRuntimeAndDiskWithoutRepeatedProfileWrites()
+    {
+        using var fixture = CoordinatorFixture.FirstLaunch();
+        var result = await fixture.Coordinator.SaveStartupAsync(BacklightSettings.CreateDefault() with
+        { Effect = LightingEffect.Breathing, EffectSpeed = 4 });
+        Assert.IsTrue(result.Success);
+        Assert.IsTrue(result.HardwareApplied);
+        Assert.AreEqual(1, fixture.Device.ProfileWriteCount);
+        Assert.AreEqual(1, fixture.Device.ApplyCount);
+        Assert.AreEqual(LightingEffect.Breathing, fixture.Store.SavedSettings!.Effect);
+        fixture.Delay.Release();
+        await fixture.Coordinator.RestoreAfterResumeAsync();
+        Assert.AreEqual(4, fixture.Device.AppliedSettings[^1].EffectSpeed);
+        Assert.AreEqual(1, fixture.Device.ProfileWriteCount);
+    }
+
+    [TestMethod]
+    public async Task SaveStartup_FailureDoesNotOverwriteDiskOrRetry()
+    {
+        using var fixture = CoordinatorFixture.FirstLaunch();
+        fixture.Device.ProfileFailure = true;
+        var result = await fixture.Coordinator.SaveStartupAsync(BacklightSettings.CreateDefault());
+        Assert.IsFalse(result.Success);
+        Assert.IsFalse(result.HardwareApplied);
+        Assert.AreEqual(1, fixture.Device.ProfileWriteCount);
+        Assert.AreEqual(0, fixture.Device.ApplyCount);
+        Assert.AreEqual(0, fixture.Store.SaveCount);
+    }
+
+    [TestMethod]
     public async Task InitializeAsync_FirstLaunch_ProbesButDoesNotApply()
     {
         using var fixture = CoordinatorFixture.FirstLaunch();
@@ -245,8 +410,22 @@ public sealed class BacklightCoordinatorTests
         public void Dispose() => Coordinator.Dispose();
     }
 
-    private sealed class FakeBacklightDevice : IBacklightDevice
+    private sealed class FakeBacklightDevice : IBacklightDevice, IStartupProfileDevice, IBacklightBrightnessDevice
     {
+        public List<int> BrightnessRequests { get; } = [];
+        public Task SetBrightnessAsync(int brightnessPercent, CancellationToken cancellationToken = default)
+        {
+            BrightnessRequests.Add(brightnessPercent);
+            return FailureKind is { } kind
+                ? Task.FromException(new BacklightDeviceException(kind, "Simulated dim failure")) : Task.CompletedTask;
+        }
+        public int ProfileWriteCount { get; private set; }
+        public bool ProfileFailure { get; set; }
+        public Task SaveStartupAsync(BacklightSettings settings, CancellationToken cancellationToken = default)
+        {
+            ProfileWriteCount++;
+            return ProfileFailure ? Task.FromException(new IOException("Simulated profile failure")) : Task.CompletedTask;
+        }
         private int _activeApplyCount;
         private int _applyCount;
         private int _maximumConcurrentApplyCount;
@@ -309,6 +488,7 @@ public sealed class BacklightCoordinatorTests
 
         public void ResetCounts()
         {
+            BrightnessRequests.Clear();
             Interlocked.Exchange(ref _applyCount, 0);
             Interlocked.Exchange(ref _maximumConcurrentApplyCount, 0);
             AppliedSettings.Clear();

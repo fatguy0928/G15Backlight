@@ -10,9 +10,17 @@ namespace G15Backlight;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        var identity = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? Environment.UserName;
+        using var showWindow = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\G15Backlight.Show.{identity}");
+        using var instance = new Mutex(true, $@"Local\G15Backlight.Instance.{identity}", out var firstInstance);
+        if (!firstInstance)
+        {
+            if (!args.Contains("--background")) showWindow.Set();
+            return;
+        }
         var appData = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "G15Backlight");
@@ -26,6 +34,13 @@ internal static class Program
             logger,
             new SystemDelay());
         var monitor = new PowerResumeMonitor();
-        System.Windows.Forms.Application.Run(new MainForm(coordinator, monitor));
+        using var form = new MainForm(coordinator, monitor, args.Contains("--background"));
+        var registration = ThreadPool.RegisterWaitForSingleObject(showWindow, (_, _) =>
+        {
+            try { if (form.IsHandleCreated && !form.IsDisposed) form.BeginInvoke(form.ShowSettings); }
+            catch (InvalidOperationException) { }
+        }, null, Timeout.Infinite, executeOnlyOnce: false);
+        try { System.Windows.Forms.Application.Run(form); }
+        finally { registration.Unregister(null); instance.ReleaseMutex(); }
     }
 }

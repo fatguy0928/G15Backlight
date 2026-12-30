@@ -131,7 +131,10 @@ public sealed class JsonSettingsStore : ISettingsStore
             Mode = (LightingMode)document.Mode.Value,
             UniformColor = uniformColor,
             ZoneColors = zoneColors,
-            BrightnessPercent = document.BrightnessPercent.Value
+            BrightnessPercent = document.BrightnessPercent.Value,
+            Effect = (LightingEffect)(document.Effect ?? 0),
+            EffectSpeed = document.EffectSpeed ?? 3,
+            ReverseDirection = document.ReverseDirection ?? false
         };
 
         if (!candidate.IsValid())
@@ -164,6 +167,9 @@ public sealed class JsonSettingsStore : ISettingsStore
 
     private sealed class SettingsDocument
     {
+        public int? Effect { get; init; }
+        public int? EffectSpeed { get; init; }
+        public bool? ReverseDirection { get; init; }
         public int? Version { get; init; }
 
         public bool? IsEnabled { get; init; }
@@ -183,7 +189,10 @@ public sealed class JsonSettingsStore : ISettingsStore
             Mode = (int)settings.Mode,
             UniformColor = ColorDocument.FromColor(settings.UniformColor),
             ZoneColors = settings.ZoneColors.Select(ColorDocument.FromColor).ToArray(),
-            BrightnessPercent = settings.BrightnessPercent
+            BrightnessPercent = settings.BrightnessPercent,
+            Effect = (int)settings.Effect,
+            EffectSpeed = settings.EffectSpeed,
+            ReverseDirection = settings.ReverseDirection
         };
     }
 

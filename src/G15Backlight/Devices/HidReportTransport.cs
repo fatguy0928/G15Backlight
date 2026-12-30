@@ -73,9 +73,13 @@ internal sealed class HidReportSession : IHidSession
 
     public HidResponsePolicy ResponsePolicy { get; }
 
-    public byte[] Exchange(byte[] protocolPayload)
+    public byte[] Exchange(byte[] protocolPayload) => ExchangeCore(protocolPayload, false);
+
+    public byte[] ExchangeStartupProfile(byte[] protocolPayload) => ExchangeCore(protocolPayload, true);
+
+    private byte[] ExchangeCore(byte[] protocolPayload, bool allowStartupProfile)
     {
-        var request = HidFeatureReportCodec.Wrap(protocolPayload);
+        var request = HidFeatureReportCodec.Wrap(protocolPayload, allowStartupProfile);
         try
         {
             _transport.Send(request);
@@ -96,7 +100,7 @@ internal sealed class HidReportSession : IHidSession
         }
 
         var completionTimer = Stopwatch.StartNew();
-        var isFinishPlay = protocolPayload[1] == 0x21 && protocolPayload[3] == 3;
+        var isFinishPlay = protocolPayload[1] == 0x21 && protocolPayload[3] is 2 or 3;
         var isOutputInputRuntimeControl =
             ResponsePolicy == HidResponsePolicy.OutputInputAcknowledgement &&
             protocolPayload[1] == 0x21;

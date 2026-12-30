@@ -10,6 +10,26 @@ namespace G15Backlight.Tests.Devices;
 public sealed class HidReportTransportTests
 {
     [TestMethod]
+    public void SaveFinish_ReturnsStableControlEchoAfterDelayWithoutResending()
+    {
+        var transport = new FakeReportTransport
+        {
+            ReceiveFactory = (request, _) => (byte[])request.Clone()
+        };
+        var waits = new List<TimeSpan>();
+        using var session = new HidReportSession(transport, HidResponsePolicy.OutputInputAcknowledgement, waits.Add);
+        var packet = AlienFxPacketEncoder.BuildSavedProfileControl(2);
+        Assert.ThrowsExactly<ArgumentException>(() => session.Exchange(packet));
+        Assert.HasCount(0, transport.SentReports);
+        var result = session.ExchangeStartupProfile(packet);
+        Assert.HasCount(1, transport.SentReports);
+        Assert.HasCount(1, transport.ReceiveBuffersBeforeFill);
+        Assert.AreEqual(TimeSpan.FromSeconds(1), waits[0]);
+        Assert.AreEqual(0, result[6]);
+        CollectionAssert.AreEqual(packet, result);
+    }
+
+    [TestMethod]
     [DataRow("HidDSetOutputReport")]
     [DataRow("HidDGetInputReport")]
     public void NativeHidBooleanReturns_UseOneByteMarshalling(string methodName)
